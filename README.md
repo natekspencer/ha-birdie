@@ -1,7 +1,7 @@
 # Birdie Home Assistant Integration
 
-[![HACS validation](https://github.com/dellzhui/ha-birdie/actions/workflows/hacs.yml/badge.svg)](https://github.com/dellzhui/ha-birdie/actions/workflows/hacs.yml)
-[![Hassfest validation](https://github.com/dellzhui/ha-birdie/actions/workflows/hassfest.yml/badge.svg)](https://github.com/dellzhui/ha-birdie/actions/workflows/hassfest.yml)
+[![HACS validation](https://github.com/Birdie-Scandinavia-ApS/software_homeassistant/actions/workflows/hacs.yml/badge.svg)](https://github.com/Birdie-Scandinavia-ApS/software_homeassistant/actions/workflows/hacs.yml)
+[![Hassfest validation](https://github.com/Birdie-Scandinavia-ApS/software_homeassistant/actions/workflows/hassfest.yml/badge.svg)](https://github.com/Birdie-Scandinavia-ApS/software_homeassistant/actions/workflows/hassfest.yml)
 
 Birdie is a Home Assistant custom integration for Birdie products: Birdie BLE
 air quality monitors, including Birdie Pro, and (beta) the Birdie Podium Wi-Fi
@@ -223,6 +223,14 @@ Implemented:
   model.
 - Native Bluetooth and ESPHome Bluetooth Proxy connection paths.
 - Birdie Pro firmware `1.6.0` and `1.6.1` UUID compatibility.
+- Birdie Pro battery level as five stages before firmware `1.7.0` and as
+  0-100 % from `1.7.0`. The battery shows as unknown until the firmware
+  version has been read, and on `1.7.0`+ until the device has measured its
+  battery after power-on (it sends 0 until then).
+- Bluetooth discovery of Birdie Pro firmware `1.7.0` and newer, which advertises
+  `Pro-` + the full MAC address (e.g. `Pro-A1B2C3D4E5F6`) instead of
+  `Birdie Pro-XX:XX`. It is still added as `Birdie Pro-XX:XX` (the last two
+  bytes of the MAC address), the name it had before `1.7.0`.
 - HACS-compatible repository structure and validation workflows.
 
 - Birdie Podium Wi-Fi air purifier (beta): discovery, UI setup, local key

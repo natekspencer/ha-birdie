@@ -25,16 +25,26 @@
     {
       "connectable": false,
       "local_name": "Birdie Pro*"
+    },
+    {
+      "connectable": true,
+      "local_name": "Pro-*",
+      "manufacturer_id": 767
+    },
+    {
+      "connectable": false,
+      "local_name": "Pro-*",
+      "manufacturer_id": 767
     }
   ],
-  "codeowners": ["@dellzhui"],
+  "codeowners": ["@Birdie-Scandinavia-ApS/birdie_product"],
   "config_flow": true,
   "dependencies": ["bluetooth", "bluetooth_adapters", "network"],
-  "documentation": "https://github.com/dellzhui/ha-birdie",
+  "documentation": "https://github.com/Birdie-Scandinavia-ApS/software_homeassistant",
   "integration_type": "device",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/dellzhui/ha-birdie/issues",
+  "issue_tracker": "https://github.com/Birdie-Scandinavia-ApS/software_homeassistant/issues",
   "loggers": ["tinytuya"],
   "requirements": ["tinytuya==1.20.0"],
-  "version": "0.2.0b5"
+  "version": "0.2.0b6"
 }

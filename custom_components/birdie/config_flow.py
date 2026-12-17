@@ -24,8 +24,9 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_ADDRESS, CONF_HOST
 from homeassistant.core import callback
 
-from .ble import is_birdie_advertisement, normalize_address
+from .ble import birdie_display_name, is_birdie_advertisement, normalize_address
 from .const import (
+    BIRDIE_PRO_LOCAL_NAME_MATCH,
     CONF_DETECTED_VERSION,
     CONF_DEVICE_ID,
     CONF_ENTRY_TYPE,
@@ -37,6 +38,7 @@ from .const import (
     ENTRY_TYPE_PURIFIER,
     ENVIRONMENTAL_SERVICE_UUID,
     PURIFIER_DISCOVERY_SECONDS,
+    SILICON_LABS_MANUFACTURER_ID,
     is_purifier_entry_data,
 )
 from .lan import PROTOCOL_AUTO, DeviceConfig, DiscoveredDevice, FoundDevice
@@ -105,7 +107,9 @@ def _is_podium(device_id: str, dps: dict[str, Any] | None, product_key: str | No
 
 def _discovery_title(discovery_info: BluetoothServiceInfoBleak) -> str:
     """Return a friendly title for a discovered Birdie device."""
-    return discovery_info.name or discovery_info.address
+    if discovery_info.name:
+        return birdie_display_name(discovery_info.name)
+    return discovery_info.address
 
 
 def _is_supported(discovery_info: BluetoothServiceInfoBleak) -> bool:
@@ -161,7 +165,7 @@ class BirdieConfigFlow(ConfigFlow, domain=DOMAIN):
                 title=title,
                 data={
                     CONF_ADDRESS: address,
-                    CONF_NAME: self._discovery_info.name or title,
+                    CONF_NAME: title,
                 },
             )
 
@@ -606,6 +610,19 @@ class BirdieConfigFlow(ConfigFlow, domain=DOMAIN):
                     "local_name": "Birdie Pro*",
                 },
                 BluetoothScanningMode.ACTIVE,
+            ),
+            *(
+                async_register_callback(
+                    self.hass,
+                    _async_discovered_device,
+                    {
+                        "connectable": connectable,
+                        "local_name": BIRDIE_PRO_LOCAL_NAME_MATCH,
+                        "manufacturer_id": SILICON_LABS_MANUFACTURER_ID,
+                    },
+                    BluetoothScanningMode.ACTIVE,
+                )
+                for connectable in (True, False)
             ),
         )
 
