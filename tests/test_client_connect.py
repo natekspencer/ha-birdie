@@ -17,7 +17,7 @@ async def test_abandoned_attempt_is_finished_and_released(
     hass: HomeAssistant, error: Exception | None
 ) -> None:
     """A late connection must not keep the Birdie away from the app."""
-    client = BirdieBleClient(hass, "AA:BB:CC:11:22:33", MagicMock(), MagicMock())
+    client = BirdieBleClient(hass, "AA:BB:CC:11:22:33")
     bleak = MagicMock(disconnect=AsyncMock())
     app_closed = asyncio.Event()
     finished = asyncio.Event()

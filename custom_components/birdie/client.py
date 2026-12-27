@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Coroutine
+from collections.abc import Coroutine
 import logging
 from typing import Any
 
@@ -24,12 +24,12 @@ from .ble import bytes_to_hex, parse_characteristic_values, parse_known_characte
 from .const import (
     BIRDIE_STATE_CHARACTERISTIC_UUID,
     BIRDIE_GATT_SERVICE_UUIDS,
+    CONNECT_ATTEMPTS,
     CONNECT_TIMEOUT,
     COOL_DOWN_PERIOD_CHARACTERISTIC_UUID,
     FIRMWARE_REVISION_CHARACTERISTIC_UUID,
     IAQ_CO2_THRESHOLD_CHARACTERISTIC_UUID,
     KNOWN_CHARACTERISTICS,
-    NOTIFY_CHARACTERISTIC_UUIDS,
     READ_CHARACTERISTIC_UUIDS,
     READ_TIMEOUT,
     WRITE_TIMEOUT,
@@ -54,19 +54,8 @@ if BleakClientBlueZDBus is not None:
             """Connect with the pair argument expected by bleak 2.x BlueZ."""
             await super().connect(pair=pair, **kwargs)
 
-        async def start_notify(
-            self, char_specifier: Any, callback: Any, **kwargs: Any
-        ) -> None:
-            """Start notify with the bluez argument expected by bleak 2.x BlueZ."""
-            kwargs.setdefault("bluez", {})
-            await super().start_notify(char_specifier, callback, **kwargs)
-
 else:
     BirdieBlueZClient = None
-
-
-DataCallback = Callable[[dict[str, Any]], None]
-DisconnectCallback = Callable[[], None]
 
 
 class BirdieBleError(Exception):
@@ -76,44 +65,31 @@ class BirdieBleError(Exception):
 class BirdieBleClient:
     """Manage a BLE connection to a Birdie device."""
 
-    def __init__(
-        self,
-        hass: HomeAssistant,
-        address: str,
-        data_callback: DataCallback,
-        disconnect_callback: DisconnectCallback,
-    ) -> None:
+    def __init__(self, hass: HomeAssistant, address: str) -> None:
         """Initialize the client."""
         self._hass = hass
         self.address = address
-        self._data_callback = data_callback
-        self._disconnect_callback = disconnect_callback
         self._client: BleakClient | None = None
         self._services: Any | None = None
-        self._notify_characteristics: list[Any] = []
-        self._expected_disconnect = False
 
     @property
     def is_connected(self) -> bool:
         """Return true if the BLE client is connected."""
         return bool(self._client and self._client.is_connected)
 
-    async def async_connect(self, max_attempts: int = 3) -> bool:
+    async def async_connect(self) -> bool:
         """Connect to the BLE device."""
         if self.is_connected:
             return True
         if self._client is not None:
             self._client = None
             self._services = None
-            self._notify_characteristics.clear()
 
         await close_stale_connections_by_address(self.address)
 
         ble_device, client_class, client_kwargs = await self._async_ble_device()
         if ble_device is None:
             return False
-
-        self._expected_disconnect = False
 
         try:
             client = await self._async_establish(
@@ -122,7 +98,7 @@ class BirdieBleClient:
                     ble_device,
                     self.address,
                     disconnected_callback=self._handle_disconnect,
-                    max_attempts=max_attempts,
+                    max_attempts=CONNECT_ATTEMPTS,
                     timeout=CONNECT_TIMEOUT,
                     use_services_cache=False,
                     **client_kwargs,
@@ -260,59 +236,12 @@ class BirdieBleClient:
                 _LOGGER.debug("Firmware version still unreadable on %s: %s", self.address, err)
         return values
 
-    async def async_start_notify(self) -> None:
-        """Subscribe to Birdie notification characteristics."""
-        client = self._require_client()
-        services = self._require_services()
-
-        for uuid in NOTIFY_CHARACTERISTIC_UUIDS:
-            characteristic = services.get_characteristic(uuid)
-            if characteristic is None:
-                continue
-            if "notify" not in characteristic.properties:
-                continue
-
-            def _callback(
-                *args: Any,
-                characteristic_uuid: str = uuid,
-            ) -> None:
-                data = args[-1]
-                self._handle_notify(characteristic_uuid, data)
-
-            try:
-                await asyncio.wait_for(
-                    client.start_notify(characteristic, _callback),
-                    timeout=WRITE_TIMEOUT,
-                )
-            except (BleakError, TimeoutError, asyncio.TimeoutError, OSError) as err:
-                _LOGGER.warning(
-                    "Unable to subscribe %s on %s: %s",
-                    KNOWN_CHARACTERISTICS.get(uuid, uuid),
-                    self.address,
-                    err,
-                )
-                continue
-            self._notify_characteristics.append(characteristic)
-            if uuid == BIRDIE_STATE_CHARACTERISTIC_UUID:
-                _LOGGER.debug(
-                    "Subscribed to Birdie state notifications on %s",
-                    self.address,
-                )
-
     async def async_disconnect(self) -> None:
-        """Disconnect and clean up notifications."""
-        self._expected_disconnect = True
+        """Disconnect from the device."""
         client = self._client
         if client is None:
             self._services = None
-            self._notify_characteristics.clear()
             return
-
-        for characteristic in list(self._notify_characteristics):
-            try:
-                await client.stop_notify(characteristic)
-            except (BleakError, TimeoutError, asyncio.TimeoutError, OSError):
-                pass
 
         if client.is_connected:
             try:
@@ -322,7 +251,6 @@ class BirdieBleClient:
 
         self._client = None
         self._services = None
-        self._notify_characteristics.clear()
 
     async def async_write_co2_threshold(self, value: int) -> int:
         """Write CO2 threshold and return the value read back from the device."""
@@ -393,7 +321,7 @@ class BirdieBleClient:
             return False
         return any(
             services.get_characteristic(uuid) is not None
-            for uuid in set(READ_CHARACTERISTIC_UUIDS + NOTIFY_CHARACTERISTIC_UUIDS)
+            for uuid in READ_CHARACTERISTIC_UUIDS
         )
 
     def _get_characteristic(self, uuid: str) -> Any:
@@ -416,35 +344,7 @@ class BirdieBleClient:
             raise BirdieBleError(f"Birdie {self.address} services are not available")
         return self._services
 
-    def _handle_notify(self, uuid: str, data: bytearray) -> None:
-        """Handle a BLE notification."""
-        try:
-            values = parse_characteristic_values(uuid, data)
-        except ValueError as err:
-            _LOGGER.warning(
-                "Unable to parse notify %s from %s: raw=[%s] error=%s",
-                KNOWN_CHARACTERISTICS.get(uuid, uuid),
-                self.address,
-                bytes_to_hex(data),
-                err,
-            )
-            return
-        if values:
-            if uuid == BIRDIE_STATE_CHARACTERISTIC_UUID:
-                _LOGGER.debug(
-                    "Birdie state notify from %s: raw=[%s] parsed=%s",
-                    self.address,
-                    bytes_to_hex(data),
-                    parse_known_characteristic(uuid, data),
-                )
-            self._hass.loop.call_soon_threadsafe(self._data_callback, values)
-
     def _handle_disconnect(self, client: BleakClient | None = None) -> None:
         """Handle BLE disconnect."""
         self._client = None
         self._services = None
-        self._notify_characteristics.clear()
-        if self._expected_disconnect:
-            return
-        _LOGGER.warning("Birdie %s disconnected", self.address)
-        self._hass.loop.call_soon_threadsafe(self._disconnect_callback)

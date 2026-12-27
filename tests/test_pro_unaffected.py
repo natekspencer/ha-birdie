@@ -37,7 +37,7 @@ async def test_pro_entry_from_0_1_loads_without_lan_listener(hass: HomeAssistant
 
     with (
         patch(
-            "custom_components.birdie.coordinator.BirdieCoordinator.async_connect",
+            "custom_components.birdie.client.BirdieBleClient.async_connect",
             return_value=False,
         ),
         patch.object(

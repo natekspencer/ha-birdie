@@ -8,27 +8,22 @@ from typing import Any
 DOMAIN = "birdie"
 
 CONF_NAME = "name"
-# Entry option: False while the user has released the Bluetooth connection.
+# Entry option: False while Home Assistant must leave the Birdie alone.
 CONF_CONNECTION_ENABLED = "connection_enabled"
-# Entry options: hold the connection for live updates, or connect briefly every
-# few minutes so the Birdie app can connect in between.
-CONF_CONNECTION_MODE = "connection_mode"
-CONNECTION_MODE_LIVE = "live"
-CONNECTION_MODE_SHARED = "shared"
+# Entry option: minutes until the Birdie is read without an announcement.
+# Firmware 1.7 measures about every 10 minutes, and about every 2 minutes while
+# it is down. It then changes the CO2 value in its advertisement, but only if
+# nothing is connected at that moment. Every reading restarts the timer, so 11
+# minutes makes it a backup that only runs when an announcement was missed.
 CONF_UPDATE_INTERVAL = "update_interval"
-DEFAULT_UPDATE_INTERVAL_MINUTES = 10
+DEFAULT_UPDATE_INTERVAL_MINUTES = 11
 MIN_UPDATE_INTERVAL_MINUTES = 2
 MAX_UPDATE_INTERVAL_MINUTES = 30
-# Firmware 1.7 measures about every 10 minutes and then changes the CO2 value in
-# its advertisement, but only if nothing is connected at that moment. The timer
-# is then only a backup, and has to stay clear of the next measurement.
-BROADCAST_BACKUP_INTERVAL_MINUTES = 11
-# Shared mode: longest time to hold the connection.
-# Two attempts of CONNECT_TIMEOUT seconds leave enough of it for reading.
-SHARED_SESSION_SECONDS = 60
-SHARED_CONNECT_ATTEMPTS = 2
-# How long the last reading is shown while the connection is released or the
-# Birdie cannot be reached in shared mode.
+# Longest time to hold the connection. Two attempts of CONNECT_TIMEOUT seconds
+# leave enough of it for reading.
+SESSION_SECONDS = 60
+CONNECT_ATTEMPTS = 2
+# How long the last reading is shown while the Birdie cannot be read.
 MAX_READING_AGE_SECONDS = 3600
 
 PLATFORMS: list[str] = ["sensor", "binary_sensor", "number", "switch"]

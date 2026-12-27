@@ -33,7 +33,6 @@ from homeassistant.helpers import selector
 from .ble import birdie_display_name, is_birdie_advertisement, normalize_address
 from .const import (
     BIRDIE_PRO_LOCAL_NAME_MATCH,
-    CONF_CONNECTION_MODE,
     CONF_DETECTED_VERSION,
     CONF_DEVICE_ID,
     CONF_ENTRY_TYPE,
@@ -42,8 +41,6 @@ from .const import (
     CONF_PRODUCT_KEY,
     CONF_PROTOCOL_VERSION,
     CONF_UPDATE_INTERVAL,
-    CONNECTION_MODE_LIVE,
-    CONNECTION_MODE_SHARED,
     DEFAULT_UPDATE_INTERVAL_MINUTES,
     DOMAIN,
     ENTRY_TYPE_PURIFIER,
@@ -82,13 +79,6 @@ USER_SCHEMA = vol.Schema(
 
 OPTIONS_SCHEMA = vol.Schema(
     {
-        vol.Required(CONF_CONNECTION_MODE, default=CONNECTION_MODE_LIVE): selector.SelectSelector(
-            selector.SelectSelectorConfig(
-                options=[CONNECTION_MODE_LIVE, CONNECTION_MODE_SHARED],
-                translation_key=CONF_CONNECTION_MODE,
-                mode=selector.SelectSelectorMode.LIST,
-            )
-        ),
         vol.Required(CONF_UPDATE_INTERVAL, default=DEFAULT_UPDATE_INTERVAL_MINUTES): vol.All(
             selector.NumberSelector(
                 selector.NumberSelectorConfig(
@@ -705,10 +695,10 @@ class BirdieConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class BirdieOptionsFlow(OptionsFlowWithReload):
-    """Choose how Home Assistant uses the Bluetooth connection."""
+    """Choose how often to read a Birdie that does not announce its readings."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Choose between live updates and sharing with the Birdie app."""
+        """Choose the update interval."""
         if user_input is not None:
             # Keep the position of the Bluetooth connection switch.
             return self.async_create_entry(data={**self.config_entry.options, **user_input})

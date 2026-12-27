@@ -102,6 +102,7 @@ async def test_reconnect_forgets_firmware_it_could_not_read(hass) -> None:
     from homeassistant.const import CONF_ADDRESS
     from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+    from custom_components.birdie.client import BirdieBleClient
     from custom_components.birdie.const import CONF_NAME, DOMAIN
     from custom_components.birdie.coordinator import BirdieCoordinator
 
@@ -111,17 +112,17 @@ async def test_reconnect_forgets_firmware_it_could_not_read(hass) -> None:
     entry.add_to_hass(hass)
     coordinator = BirdieCoordinator(hass, entry)
     reads = [
-        {"battery_raw": 3, "firmware_version": "1.6.6"},
-        {"battery_raw": 3},
+        {"co2_ppm": 700, "battery_raw": 3, "firmware_version": "1.6.6"},
+        {"co2_ppm": 700, "battery_raw": 3},
     ]
     with (
         patch.object(coordinator.client, "async_connect", AsyncMock(return_value=True)),
-        patch.object(coordinator.client, "async_start_notify", AsyncMock()),
+        patch.object(BirdieBleClient, "is_connected", True),
         patch.object(coordinator.client, "async_read_initial", AsyncMock(side_effect=reads)),
     ):
-        await coordinator.async_connect()
+        await coordinator.async_refresh()
         assert coordinator.data.battery_percent == 25
-        await coordinator.async_connect()
+        await coordinator.async_refresh()
         assert coordinator.data.firmware_version is None
         assert coordinator.data.battery_percent is None
 
@@ -131,7 +132,7 @@ async def test_initial_read_retries_firmware_version_once(hass) -> None:
 
     from custom_components.birdie.client import BirdieBleClient, BirdieBleError
 
-    client = BirdieBleClient(hass, ADDRESS, lambda values: None, lambda: None)
+    client = BirdieBleClient(hass, ADDRESS)
     firmware_reads = 0
 
     async def read(uuid: str) -> bytes:

@@ -143,24 +143,14 @@
   "options": {
     "step": {
       "init": {
-        "title": "Bluetooth connection",
-        "description": "A Birdie accepts one Bluetooth connection at a time. Choose whether Home Assistant keeps it or shares it with the Birdie app.",
+        "title": "Bluetooth readings",
+        "description": "Home Assistant connects briefly for each reading, so the Birdie app can connect in between.",
         "data": {
-          "connection_mode": "Connection",
           "update_interval": "Update interval"
         },
         "data_description": {
-          "connection_mode": "When shared, values pause while the app is connected. With firmware 1.7 or newer, Home Assistant connects when the Birdie has a new reading, about every 10 minutes.",
-          "update_interval": "Only used when the connection is shared. With firmware 1.7 or newer it is a backup, used after 11 minutes at the earliest."
+          "update_interval": "With firmware 1.7 or newer, Home Assistant connects as soon as the Birdie has a new reading, and this is only a backup. Choose a shorter interval if your Birdie has older firmware and updates too slowly."
         }
-      }
-    }
-  },
-  "selector": {
-    "connection_mode": {
-      "options": {
-        "live": "Live: stay connected for instant updates",
-        "shared": "Shared: connect briefly for each reading so the Birdie app can connect in between"
       }
     }
   },

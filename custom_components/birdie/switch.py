@@ -23,7 +23,7 @@ async def async_setup_entry(
 
 
 class BirdieConnectionSwitch(BirdieEntity, SwitchEntity):
-    """Switch that releases the Bluetooth connection for the Birdie app."""
+    """Switch that keeps Home Assistant from connecting to the Birdie."""
 
     _attr_translation_key = "bluetooth_connection"
     _attr_entity_category = EntityCategory.CONFIG
@@ -34,18 +34,18 @@ class BirdieConnectionSwitch(BirdieEntity, SwitchEntity):
 
     @property
     def available(self) -> bool:
-        """Stay available while disconnected, so it can be switched back on."""
+        """Stay available without a reading, so it can be switched back on."""
         return True
 
     @property
     def is_on(self) -> bool:
-        """Return true when Home Assistant may hold the connection."""
+        """Return true when Home Assistant may connect."""
         return self.coordinator.connection_enabled
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        """Take the Bluetooth connection back."""
+        """Allow connections again."""
         await self.coordinator.async_enable_connection()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        """Release the Bluetooth connection."""
+        """Stop connecting."""
         await self.coordinator.async_disable_connection()

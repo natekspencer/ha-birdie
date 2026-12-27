@@ -1,4 +1,4 @@
-"""Tests for the switch that releases the Bluetooth connection."""
+"""Tests for the switch that keeps Home Assistant from connecting."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ pytestmark = pytest.mark.usefixtures("mock_bluetooth")
 class FakeClient:
     """Stand-in for BirdieBleClient without a radio."""
 
-    def __init__(self, hass: Any, address: str, data_callback: Any, disconnect: Any) -> None:
+    def __init__(self, hass: Any, address: str) -> None:
         self.is_connected = False
         self.reachable = True
         self.connects = 0
@@ -46,9 +46,6 @@ class FakeClient:
         if self.read_gate:
             await self.read_gate.wait()
         return {"co2_ppm": 700}
-
-    async def async_start_notify(self) -> None:
-        assert self.is_connected
 
     async def async_write_cool_down(self, value: int) -> int:
         return value
@@ -98,26 +95,23 @@ async def _switch(hass: HomeAssistant, action: str) -> None:
     await hass.async_block_till_done(wait_background_tasks=True)
 
 
-async def test_turning_off_releases_and_on_reconnects(hass: HomeAssistant) -> None:
+async def test_turning_off_stops_connecting_and_on_reads_again(hass: HomeAssistant) -> None:
     entry = await _setup(hass)
     coordinator = entry.runtime_data
     assert _state(hass, "switch", "bluetooth_connection") == STATE_ON
     assert _state(hass, "sensor", "co2") == "700"
 
     await _switch(hass, "turn_off")
-    assert not coordinator.client.is_connected
     assert _state(hass, "switch", "bluetooth_connection") == STATE_OFF
     assert _state(hass, "sensor", "co2") == "700"
     with pytest.raises(HomeAssistantError, match="switched off"):
         await coordinator.async_set_cool_down(30)
 
-    # Advertisements and direct attempts must not take the connection back.
-    await coordinator.async_connect_if_expected()
-    assert not await coordinator.async_connect()
+    await coordinator.async_refresh()
     assert coordinator.client.connects == 1
 
     await _switch(hass, "turn_on")
-    assert coordinator.client.is_connected
+    assert (coordinator.client.connects, coordinator.client.is_connected) == (2, False)
     assert _state(hass, "switch", "bluetooth_connection") == STATE_ON
     assert _state(hass, "sensor", "co2") == "700"
 
@@ -141,8 +135,6 @@ async def test_turning_off_while_connecting_releases(hass: HomeAssistant) -> Non
     )
     await client.reading.wait()
     await entry.runtime_data.async_disable_connection()
-    # Bluetooth finishing the link late is what the coordinator has to undo.
-    client.is_connected = True
     client.read_gate.set()
     await hass.async_block_till_done(wait_background_tasks=True)
 
@@ -150,33 +142,11 @@ async def test_turning_off_while_connecting_releases(hass: HomeAssistant) -> Non
     assert _state(hass, "sensor", "co2") == STATE_UNAVAILABLE
 
 
-async def test_turning_on_while_app_connected_waits_for_advertisement(
-    hass: HomeAssistant,
-) -> None:
-    entry = await _setup(hass)
-    coordinator = entry.runtime_data
-    await _switch(hass, "turn_off")
-    coordinator.client.reachable = False
-
-    with patch(
-        "custom_components.birdie.coordinator.async_clear_advertisement_history"
-    ) as clear:
-        await _switch(hass, "turn_on")
-    clear.assert_called_once_with(hass, ADDRESS)
-    assert _state(hass, "switch", "bluetooth_connection") == STATE_ON
-    assert _state(hass, "sensor", "co2") == "700"
-
-    coordinator.client.reachable = True
-    await coordinator.async_connect_if_expected()
-    await hass.async_block_till_done()
-    assert _state(hass, "sensor", "co2") == "700"
-
-
 @pytest.mark.parametrize("resume", [False, True])
-async def test_last_reading_expires_after_an_hour(
+async def test_last_reading_expires_after_about_an_hour(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, resume: bool
 ) -> None:
-    """The last reading goes after an hour, also when resuming did not succeed."""
+    """The first timer after an hour clears it, also when resuming did not succeed."""
     entry = await _setup(hass)
     await _switch(hass, "turn_off")
     entry.runtime_data.client.reachable = False
@@ -188,25 +158,7 @@ async def test_last_reading_expires_after_an_hour(
     await hass.async_block_till_done()
     assert _state(hass, "sensor", "co2") == "700"
 
-    freezer.tick(timedelta(minutes=2))
+    freezer.tick(timedelta(minutes=16))
     async_fire_time_changed(hass)
-    await hass.async_block_till_done()
-    assert _state(hass, "sensor", "co2") == STATE_UNAVAILABLE
-
-
-async def test_reconnecting_cancels_the_expiry(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    entry = await _setup(hass)
-    await _switch(hass, "turn_off")
-    await _switch(hass, "turn_on")
-    freezer.tick(timedelta(hours=2))
-    async_fire_time_changed(hass)
-    await hass.async_block_till_done()
-    assert _state(hass, "sensor", "co2") == "700"
-
-    # An unexpected drop in live mode still shows at once.
-    entry.runtime_data.client.is_connected = False
-    entry.runtime_data._async_handle_disconnect()
     await hass.async_block_till_done()
     assert _state(hass, "sensor", "co2") == STATE_UNAVAILABLE

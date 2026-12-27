@@ -1,4 +1,4 @@
-"""Tests for sharing the Bluetooth connection with the Birdie app."""
+"""Tests for reading the Birdie briefly, so the Birdie app can connect in between."""
 
 from __future__ import annotations
 
@@ -25,7 +25,6 @@ from pytest_homeassistant_custom_component.common import (
 from custom_components.birdie.config_flow import BirdieConfigFlow
 from custom_components.birdie.const import (
     CONF_CONNECTION_ENABLED,
-    CONF_CONNECTION_MODE,
     CONF_ENTRY_TYPE,
     CONF_NAME,
     CONF_UPDATE_INTERVAL,
@@ -35,7 +34,7 @@ from custom_components.birdie.const import (
 )
 
 ADDRESS = "AA:BB:CC:11:22:33"
-SHARED = {CONF_CONNECTION_MODE: "shared", CONF_UPDATE_INTERVAL: 5}
+EVERY_5_MINUTES = {CONF_UPDATE_INTERVAL: 5}
 
 pytestmark = pytest.mark.usefixtures("mock_bluetooth")
 
@@ -43,16 +42,15 @@ pytestmark = pytest.mark.usefixtures("mock_bluetooth")
 class FakeClient:
     """Stand-in for BirdieBleClient that records how it is used."""
 
-    def __init__(self, hass: Any, address: str, data_callback: Any, disconnect: Any) -> None:
+    def __init__(self, hass: Any, address: str) -> None:
         self.is_connected = False
         self.reachable = True
         self.drops_while_reading = False
         self.hangs = False
         self.connects = 0
-        self.notifying = False
         self.co2 = 700
 
-    async def async_connect(self, max_attempts: int = 3) -> bool:
+    async def async_connect(self) -> bool:
         self.connects += 1
         self.is_connected = self.reachable
         return self.is_connected
@@ -64,9 +62,6 @@ class FakeClient:
             self.is_connected = False
             return {"co2_ppm": 9999}
         return {"co2_ppm": self.co2, "firmware_version": "1.7.0"}
-
-    async def async_start_notify(self) -> None:
-        self.notifying = True
 
     async def async_write_co2_threshold(self, value: int) -> int:
         assert self.is_connected
@@ -116,8 +111,8 @@ async def _wait(hass: HomeAssistant, freezer: FrozenDateTimeFactory, minutes: fl
 async def test_reads_and_releases_at_each_interval(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
-    client = (await _setup(hass, SHARED)).runtime_data.client
-    assert (client.connects, client.is_connected, client.notifying) == (1, False, False)
+    client = (await _setup(hass, EVERY_5_MINUTES)).runtime_data.client
+    assert (client.connects, client.is_connected) == (1, False)
     assert _co2(hass) == "700"
 
     client.co2 = 900
@@ -132,7 +127,7 @@ async def test_reads_and_releases_at_each_interval(
 async def test_keeps_last_reading_for_an_hour(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, problem: str
 ) -> None:
-    client = (await _setup(hass, SHARED)).runtime_data.client
+    client = (await _setup(hass, EVERY_5_MINUTES)).runtime_data.client
     client.reachable = problem != "app_connected"
     client.drops_while_reading = problem == "drops"
 
@@ -148,23 +143,17 @@ async def test_keeps_last_reading_for_an_hour(
     assert _co2(hass) == "700"
 
 
-async def test_advertisements_do_not_connect(hass: HomeAssistant) -> None:
-    coordinator = (await _setup(hass, SHARED)).runtime_data
-    await coordinator.async_connect_if_expected()
-    assert coordinator.client.connects == 1
-
-
 async def test_stuck_read_still_releases(hass: HomeAssistant) -> None:
-    coordinator = (await _setup(hass, SHARED)).runtime_data
+    coordinator = (await _setup(hass, EVERY_5_MINUTES)).runtime_data
     coordinator.client.hangs = True
-    with patch("custom_components.birdie.coordinator.SHARED_SESSION_SECONDS", 0.01):
+    with patch("custom_components.birdie.coordinator.SESSION_SECONDS", 0.01):
         await coordinator.async_refresh()
     assert not coordinator.client.is_connected
     assert _co2(hass) == "700"
 
 
 async def test_settings_connect_only_for_the_write(hass: HomeAssistant) -> None:
-    coordinator = (await _setup(hass, SHARED)).runtime_data
+    coordinator = (await _setup(hass, EVERY_5_MINUTES)).runtime_data
     await coordinator.async_set_co2_threshold(1200)
     assert coordinator.data.co2_threshold_ppm == 1200
     assert (coordinator.client.connects, coordinator.client.is_connected) == (2, False)
@@ -175,7 +164,7 @@ async def test_settings_connect_only_for_the_write(hass: HomeAssistant) -> None:
 
 
 async def test_switch_stops_polling(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
-    coordinator = (await _setup(hass, SHARED)).runtime_data
+    coordinator = (await _setup(hass, EVERY_5_MINUTES)).runtime_data
     await coordinator.async_disable_connection()
     await _wait(hass, freezer, 6)
     assert coordinator.client.connects == 1
@@ -189,32 +178,31 @@ async def test_switch_stops_polling(hass: HomeAssistant, freezer: FrozenDateTime
     assert _co2(hass) == "700"
 
 
-async def test_options_switch_mode_and_keep_the_switch(hass: HomeAssistant) -> None:
+async def test_options_change_the_interval_and_keep_the_switch(hass: HomeAssistant) -> None:
     entry = await _setup(hass, {CONF_CONNECTION_ENABLED: True})
-    live_client = entry.runtime_data.client
-    assert live_client.is_connected
+    assert entry.runtime_data.update_interval == timedelta(minutes=11)
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.FORM
     with pytest.raises(InvalidData):
         await hass.config_entries.options.async_configure(
-            result["flow_id"], {CONF_CONNECTION_MODE: "shared", CONF_UPDATE_INTERVAL: 1}
+            result["flow_id"], {CONF_UPDATE_INTERVAL: 1}
         )
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_CONNECTION_MODE: "shared", CONF_UPDATE_INTERVAL: 10}
+        result["flow_id"], {CONF_UPDATE_INTERVAL: 5}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
     assert entry.state is ConfigEntryState.LOADED
-    assert entry.options == {
-        CONF_CONNECTION_ENABLED: True,
-        CONF_CONNECTION_MODE: "shared",
-        CONF_UPDATE_INTERVAL: 10,
-    }
-    assert not live_client.is_connected
-    assert entry.runtime_data.update_interval == timedelta(minutes=10)
+    assert entry.options == {CONF_CONNECTION_ENABLED: True, CONF_UPDATE_INTERVAL: 5}
+    assert entry.runtime_data.update_interval == timedelta(minutes=5)
+
+
+async def test_entry_with_the_former_mode_option_still_works(hass: HomeAssistant) -> None:
+    entry = await _setup(hass, {"connection_mode": "live"})
     assert not entry.runtime_data.client.is_connected
+    assert _co2(hass) == "700"
 
 
 def test_purifiers_have_no_options() -> None:
@@ -230,7 +218,7 @@ def _advertise(entry: MockConfigEntry, co2: int | None) -> None:
 async def test_new_reading_is_read_when_announced(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
-    entry = await _setup(hass, SHARED)
+    entry = await _setup(hass, EVERY_5_MINUTES)
     client = entry.runtime_data.client
     _advertise(entry, 427)
     _advertise(entry, 427)
@@ -246,13 +234,13 @@ async def test_new_reading_is_read_when_announced(
     assert _co2(hass) == "626"
 
 
-async def test_timer_stays_clear_of_the_next_measurement(
+async def test_each_reading_restarts_the_backup_timer(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
-    entry = await _setup(hass, SHARED)
+    entry = await _setup(hass, {})
     client = entry.runtime_data.client
     _advertise(entry, 427)
-    await _wait(hass, freezer, 1)
+    await _wait(hass, freezer, 10)
     _advertise(entry, 491)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert client.connects == 2
@@ -265,7 +253,7 @@ async def test_timer_stays_clear_of_the_next_measurement(
 
 async def test_first_advertisement_after_failed_setup_reads(hass: HomeAssistant) -> None:
     with patch.object(FakeClient, "async_connect", return_value=False):
-        entry = await _setup(hass, SHARED)
+        entry = await _setup(hass, EVERY_5_MINUTES)
     assert _co2(hass) == STATE_UNAVAILABLE
     async_fire_time_changed(hass)
     _advertise(entry, None)
@@ -274,7 +262,7 @@ async def test_first_advertisement_after_failed_setup_reads(hass: HomeAssistant)
 
 
 async def test_announcement_is_ignored_while_released(hass: HomeAssistant) -> None:
-    entry = await _setup(hass, SHARED)
+    entry = await _setup(hass, EVERY_5_MINUTES)
     _advertise(entry, 427)
     await entry.runtime_data.async_disable_connection()
     _advertise(entry, 491)
@@ -285,7 +273,7 @@ async def test_announcement_is_ignored_while_released(hass: HomeAssistant) -> No
 async def test_catches_up_when_the_app_lets_go(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
-    entry = await _setup(hass, SHARED)
+    entry = await _setup(hass, EVERY_5_MINUTES)
     client = entry.runtime_data.client
     _advertise(entry, 427)
     client.reachable = False
@@ -312,7 +300,7 @@ async def test_catches_up_when_the_app_lets_go(
 async def test_failed_catch_up_does_not_loop(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
-    entry = await _setup(hass, SHARED)
+    entry = await _setup(hass, EVERY_5_MINUTES)
     client = entry.runtime_data.client
     _advertise(entry, 427)
     client.reachable = False
@@ -322,14 +310,3 @@ async def test_failed_catch_up_does_not_loop(
         _advertise(entry, 427)
         await hass.async_block_till_done(wait_background_tasks=True)
     assert client.connects == 3
-
-
-async def test_first_broadcast_moves_the_running_timer(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    entry = await _setup(hass, {**SHARED, CONF_UPDATE_INTERVAL: 10})
-    _advertise(entry, 427)
-    await _wait(hass, freezer, 10.5)
-    assert entry.runtime_data.client.connects == 1
-    await _wait(hass, freezer, 1)
-    assert entry.runtime_data.client.connects == 2

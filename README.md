@@ -20,8 +20,8 @@ install it.
 - UI setup flow using Home Assistant Bluetooth discovery.
 - Native Home Assistant Bluetooth support.
 - Tested ESPHome Bluetooth Proxy support when active connections are enabled.
-- Initial BLE reads and live updates through GATT notifications.
-- Disconnect handling with unavailable entity states.
+- Connects only briefly for each new reading, so the Birdie app keeps working.
+- Shows the last reading for about an hour when the Birdie cannot be read.
 - Writable configuration entities for CO2 threshold and cool down period.
 - Standalone BLE probe tool for setup verification and diagnostics.
 - Birdie Podium Wi-Fi air purifier (beta, see below).
@@ -39,28 +39,28 @@ install it.
 | Battery | Sensor | % | Battery level mapped from the device enum |
 | CO2 threshold | Number | ppm | Writable, 400-5000 ppm |
 | Cool down period | Number | min | Writable, 1-240 min |
-| Bluetooth connection | Switch | - | Turn off to let the Birdie app connect |
+| Bluetooth connection | Switch | - | Turn off to keep Home Assistant from connecting |
 
 ### Using the Birdie app alongside Home Assistant
 
-A Birdie accepts one Bluetooth connection at a time. Choose how Home Assistant
-uses it under **Settings > Devices & services > Birdie > Configure**:
+A Birdie accepts one Bluetooth connection at a time. Home Assistant connects
+briefly for each reading and disconnects again, so the app can connect in between.
 
-- **Live** (default): Home Assistant stays connected and updates instantly. To
-  use the app, turn off **Bluetooth connection**, open the app and let it sync,
-  then close the app completely (see below) and turn the switch back on. While the
-  switch is off, Home Assistant shows the last readings for up to an hour.
-- **Shared**: Home Assistant connects briefly for each reading and disconnects
-  again, so the app can connect in between. Birdie Pro firmware 1.7 and newer
-  announces new readings, about every 10 minutes, and Home Assistant connects when
-  it does. A timer (every 10 minutes by default) covers older firmware and missed
-  announcements. While the app is connected, Home Assistant shows the last reading
-  for up to an hour. When you are done, close the app completely: on Android, swipe
-  it away from the recent apps, because the Back button can leave it connected.
-  Home Assistant then reads the Birdie as soon as it is free.
+Birdie Pro firmware 1.7 and newer announces each new reading, and Home Assistant
+connects when it does: about every 10 minutes, and about every 2 minutes while the
+Birdie is down. If nothing is announced for 11 minutes, Home Assistant reads the
+Birdie anyway. Older firmware may rely on that timer, so its state and CO2 alarm
+can be up to 11 minutes late. For faster updates there, choose a shorter interval
+under **Settings > Devices & services > Birdie > Configure**.
 
-The switch works in both modes and keeps its position when Home Assistant
-restarts.
+While the app is connected, Home Assistant shows the last reading for about an
+hour. When you are done, close the app completely: on Android, swipe it away from
+the recent apps, because the Back button can leave it connected. Home Assistant
+then reads the Birdie as soon as it is free.
+
+If the app has trouble connecting, turn off **Bluetooth connection** to keep Home
+Assistant away until you turn it back on. The switch keeps its position when Home
+Assistant restarts.
 
 The Birdie stores readings itself. In version 1.0.16 of the Android app, each
 connection downloads those stored readings and uploads the ones missing from your
