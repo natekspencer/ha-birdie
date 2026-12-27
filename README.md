@@ -42,6 +42,20 @@ approved, add this repository manually in HACS.
 | Battery | Sensor | % | Battery level mapped from the device enum |
 | CO2 threshold | Number | ppm | Writable, 400-5000 ppm |
 | Cool down period | Number | min | Writable, 1-240 min |
+| Bluetooth connection | Switch | - | Turn off to let the Birdie app connect |
+
+### Using the Birdie app alongside Home Assistant
+
+A Birdie accepts one Bluetooth connection at a time, and Home Assistant normally
+holds it. To use the app, turn off **Bluetooth connection**, open the app and let
+it sync, then close the app and turn the switch back on. The other entities are
+unavailable while the switch is off, and the switch keeps its position when Home
+Assistant restarts.
+
+The Birdie stores readings itself. In version 1.0.16 of the Android app, each
+connection downloads those stored readings and uploads the ones missing from your
+Birdie account, so the app fills in the time Home Assistant was connected, as far
+back as the Birdie's own storage goes.
 
 ## Birdie Podium Air Purifier (In Development)
 

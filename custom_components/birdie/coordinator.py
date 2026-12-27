@@ -14,7 +14,14 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .ble import normalize_address
 from .client import BirdieBleClient, BirdieBleError
-from .const import BIRDIE_STATE_VALUES, CONF_NAME, DOMAIN, UNKNOWN_STATE
+from .compat import async_clear_advertisement_history
+from .const import (
+    BIRDIE_STATE_VALUES,
+    CONF_CONNECTION_ENABLED,
+    CONF_NAME,
+    DOMAIN,
+    UNKNOWN_STATE,
+)
 from .models import BirdieData
 
 _LOGGER = logging.getLogger(__name__)
@@ -65,15 +72,56 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
             return "Birdie Pro"
         return "Birdie"
 
+    @property
+    def connection_enabled(self) -> bool:
+        """Return whether Home Assistant may hold the Bluetooth connection."""
+        return self.config_entry.options.get(CONF_CONNECTION_ENABLED, True)
+
+    async def async_enable_connection(self) -> None:
+        """Take the Bluetooth connection back."""
+        self._store_connection_enabled(True)
+        # Connecting can take a minute, for example while the Birdie app still
+        # holds the connection, so do not make the caller wait for it.
+        self.config_entry.async_create_background_task(
+            self.hass, self._async_resume(), f"{DOMAIN} resume {self.address}"
+        )
+
+    async def async_disable_connection(self) -> None:
+        """Release the Bluetooth connection so another app can use the Birdie."""
+        self._store_connection_enabled(False)
+        await self.async_disconnect()
+
+    @callback
+    def _store_connection_enabled(self, enabled: bool) -> None:
+        """Remember the choice across restarts and update the entities."""
+        self.hass.config_entries.async_update_entry(
+            self.config_entry,
+            options={**self.config_entry.options, CONF_CONNECTION_ENABLED: enabled},
+        )
+        self.async_update_listeners()
+
+    async def _async_resume(self) -> None:
+        """Connect now, or as soon as the Birdie advertises again."""
+        if not await self.async_connect() and self.connection_enabled:
+            # Advertisements that look the same as before are not reported, so
+            # without this the reconnect could be missed.
+            async_clear_advertisement_history(self.hass, self.address)
+
     async def async_connect(self) -> bool:
         """Connect, read initial values, and subscribe to notifications."""
         async with self._connect_lock:
+            if not self.connection_enabled:
+                return False
             self._expected_connected = True
             if not await self.client.async_connect():
                 self._set_available(False)
                 return False
 
             initial_values = await self.client.async_read_initial()
+            if not self._expected_connected:
+                # Released while the connection was being set up.
+                await self.client.async_disconnect()
+                return False
             self._async_handle_values({**initial_values, "available": True})
             await self.client.async_start_notify()
             return True
@@ -113,6 +161,10 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
 
     async def _async_ensure_connected(self) -> None:
         """Ensure the BLE client is connected before a write."""
+        if not self.connection_enabled:
+            raise HomeAssistantError(
+                f"The Bluetooth connection to Birdie {self.address} is switched off"
+            )
         if self.client.is_connected:
             return
         if not await self.async_connect():

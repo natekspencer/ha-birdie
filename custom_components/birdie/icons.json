@@ -24,6 +24,12 @@
       "filter_remaining": {"default": "mdi:timer-sand"},
       "device_status": {"default": "mdi:alert-circle-outline"},
       "state": {"default": "mdi:bird"}
+    },
+    "switch": {
+      "bluetooth_connection": {
+        "default": "mdi:bluetooth-connect",
+        "state": {"off": "mdi:bluetooth-off"}
+      }
     }
   }
 }

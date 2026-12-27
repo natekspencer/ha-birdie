@@ -29,7 +29,7 @@ async def async_setup_entry(hass: Any, entry: Any) -> bool:
     hass.data[DOMAIN][entry.entry_id] = coordinator
     entry.runtime_data = coordinator
 
-    if not await coordinator.async_connect():
+    if coordinator.connection_enabled and not await coordinator.async_connect():
         _LOGGER.warning(
             "Unable to connect to Birdie device %s during setup; "
             "entities will remain unavailable until the next successful connection",

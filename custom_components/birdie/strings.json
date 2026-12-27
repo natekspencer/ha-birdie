@@ -209,6 +209,11 @@
           "unknown": "Unknown"
         }
       }
+    },
+    "switch": {
+      "bluetooth_connection": {
+        "name": "Bluetooth connection"
+      }
     }
   },
   "exceptions": {

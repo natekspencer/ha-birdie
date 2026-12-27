@@ -8,8 +8,10 @@ from typing import Any
 DOMAIN = "birdie"
 
 CONF_NAME = "name"
+# Entry option: False while the user has released the Bluetooth connection.
+CONF_CONNECTION_ENABLED = "connection_enabled"
 
-PLATFORMS: list[str] = ["sensor", "binary_sensor", "number"]
+PLATFORMS: list[str] = ["sensor", "binary_sensor", "number", "switch"]
 PURIFIER_PLATFORMS: list[str] = ["sensor", "binary_sensor", "fan", "button"]
 
 # Config entry types. Entries created before purifier support have no type
