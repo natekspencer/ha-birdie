@@ -23,7 +23,10 @@
       "filter_life": {"default": "mdi:air-filter"},
       "filter_remaining": {"default": "mdi:timer-sand"},
       "device_status": {"default": "mdi:alert-circle-outline"},
-      "state": {"default": "mdi:bird"}
+      "state": {
+        "default": "mdi:bird",
+        "state": {"down": "mdi:emoticon-dead-outline"}
+      }
     },
     "switch": {
       "bluetooth_connection": {
