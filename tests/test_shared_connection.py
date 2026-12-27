@@ -280,3 +280,56 @@ async def test_announcement_is_ignored_while_released(hass: HomeAssistant) -> No
     _advertise(entry, 491)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert entry.runtime_data.client.connects == 1
+
+
+async def test_catches_up_when_the_app_lets_go(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    entry = await _setup(hass, SHARED)
+    client = entry.runtime_data.client
+    _advertise(entry, 427)
+    client.reachable = False
+    clear = "custom_components.birdie.coordinator.async_clear_advertisement_history"
+    with patch(clear) as cleared:
+        await _wait(hass, freezer, 12)
+    cleared.assert_called_once_with(hass, ADDRESS)
+    assert client.connects == 2
+
+    await _wait(hass, freezer, 1)
+    client.reachable = True
+    client.co2 = 546
+    _advertise(entry, 427)  # Unchanged: measured while the app was connected.
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert client.connects == 3
+    assert _co2(hass) == "546"
+
+    await _wait(hass, freezer, 1)
+    _advertise(entry, 427)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert client.connects == 3
+
+
+async def test_failed_catch_up_does_not_loop(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    entry = await _setup(hass, SHARED)
+    client = entry.runtime_data.client
+    _advertise(entry, 427)
+    client.reachable = False
+    await _wait(hass, freezer, 12)
+    for _ in range(3):
+        await _wait(hass, freezer, 1)
+        _advertise(entry, 427)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert client.connects == 3
+
+
+async def test_first_broadcast_moves_the_running_timer(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    entry = await _setup(hass, {**SHARED, CONF_UPDATE_INTERVAL: 10})
+    _advertise(entry, 427)
+    await _wait(hass, freezer, 10.5)
+    assert entry.runtime_data.client.connects == 1
+    await _wait(hass, freezer, 1)
+    assert entry.runtime_data.client.connects == 2

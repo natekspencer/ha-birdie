@@ -91,6 +91,8 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
         self._last_reading: datetime | None = None
         self._cancel_expiry: CALLBACK_TYPE | None = None
         self._broadcast: bytes | None = None
+        self._missed_reading = False
+        self._catching_up = False
 
     @property
     def model(self) -> str:
@@ -178,8 +180,16 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
         if not self.shared:
             self.hass.async_create_task(self.async_connect_if_expected())
             return
-        if self._is_new_reading(service_info) and self.connection_enabled:
+        announced = self._is_new_reading(service_info)
+        if not self.connection_enabled:
+            return
+        if self._missed_reading:
+            self._missed_reading = False
+            self._catching_up = True
+            _LOGGER.debug("Birdie %s is back after a missed reading", self.address)
+        elif announced:
             _LOGGER.debug("Birdie %s announced a new reading", self.address)
+        if announced or self._catching_up:
             self.config_entry.async_create_background_task(
                 self.hass, self.async_request_refresh(), f"{DOMAIN} read {self.address}"
             )
@@ -195,11 +205,12 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
         broadcast = service_info.manufacturer_data.get(SILICON_LABS_MANUFACTURER_ID)
         if broadcast is not None:
             self._broadcast = broadcast
-            self.update_interval = max(
-                self._timer_interval, timedelta(minutes=BROADCAST_BACKUP_INTERVAL_MINUTES)
-            )
-        if self._last_reading is None:
-            return True  # The Birdie was not in reach before.
+            if previous is None:
+                self.update_interval = max(
+                    self._timer_interval, timedelta(minutes=BROADCAST_BACKUP_INTERVAL_MINUTES)
+                )
+                if self._listeners:
+                    self._schedule_refresh()  # Replace the timer that is already running.
         return previous is not None and broadcast is not None and broadcast != previous
 
     async def _async_update_data(self) -> BirdieData:
@@ -207,6 +218,7 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
         if not self.shared:
             return self.data
         values: dict[str, Any] = {}
+        catching_up, self._catching_up = self._catching_up, False
         try:
             async with self._async_session():
                 values = await self.client.async_read_initial()
@@ -216,7 +228,14 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
             # Expected while the Birdie app is connected; the next poll retries.
             _LOGGER.debug("No new reading from Birdie %s: %s", self.address, err)
             values = {}
+            # Read as soon as the Birdie is heard again, which is when the app lets
+            # go of it. If that fails too, wait for the next announcement or timer
+            # instead of trying over and over.
+            self._missed_reading = self.connection_enabled and not catching_up
+            if self._missed_reading:
+                async_clear_advertisement_history(self.hass, self.address)
         else:
+            self._missed_reading = False
             self._last_reading = dt_util.utcnow()
             values.setdefault("firmware_version", None)
             _LOGGER.debug(
