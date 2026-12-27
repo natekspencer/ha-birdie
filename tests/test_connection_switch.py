@@ -4,14 +4,20 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterator
+from datetime import timedelta
 from typing import Any
 from unittest.mock import patch
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import CONF_ADDRESS, STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
 from custom_components.birdie.const import CONF_CONNECTION_ENABLED, CONF_NAME, DOMAIN
 
@@ -43,6 +49,9 @@ class FakeClient:
 
     async def async_start_notify(self) -> None:
         assert self.is_connected
+
+    async def async_write_cool_down(self, value: int) -> int:
+        return value
 
     async def async_disconnect(self) -> None:
         self.is_connected = False
@@ -98,7 +107,9 @@ async def test_turning_off_releases_and_on_reconnects(hass: HomeAssistant) -> No
     await _switch(hass, "turn_off")
     assert not coordinator.client.is_connected
     assert _state(hass, "switch", "bluetooth_connection") == STATE_OFF
-    assert _state(hass, "sensor", "co2") == STATE_UNAVAILABLE
+    assert _state(hass, "sensor", "co2") == "700"
+    with pytest.raises(HomeAssistantError, match="switched off"):
+        await coordinator.async_set_cool_down(30)
 
     # Advertisements and direct attempts must not take the connection back.
     await coordinator.async_connect_if_expected()
@@ -153,9 +164,49 @@ async def test_turning_on_while_app_connected_waits_for_advertisement(
         await _switch(hass, "turn_on")
     clear.assert_called_once_with(hass, ADDRESS)
     assert _state(hass, "switch", "bluetooth_connection") == STATE_ON
-    assert _state(hass, "sensor", "co2") == STATE_UNAVAILABLE
+    assert _state(hass, "sensor", "co2") == "700"
 
     coordinator.client.reachable = True
     await coordinator.async_connect_if_expected()
     await hass.async_block_till_done()
     assert _state(hass, "sensor", "co2") == "700"
+
+
+@pytest.mark.parametrize("resume", [False, True])
+async def test_last_reading_expires_after_an_hour(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, resume: bool
+) -> None:
+    """The last reading goes after an hour, also when resuming did not succeed."""
+    entry = await _setup(hass)
+    await _switch(hass, "turn_off")
+    entry.runtime_data.client.reachable = False
+    if resume:
+        await _switch(hass, "turn_on")
+
+    freezer.tick(timedelta(minutes=59))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert _state(hass, "sensor", "co2") == "700"
+
+    freezer.tick(timedelta(minutes=2))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert _state(hass, "sensor", "co2") == STATE_UNAVAILABLE
+
+
+async def test_reconnecting_cancels_the_expiry(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    entry = await _setup(hass)
+    await _switch(hass, "turn_off")
+    await _switch(hass, "turn_on")
+    freezer.tick(timedelta(hours=2))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert _state(hass, "sensor", "co2") == "700"
+
+    # An unexpected drop in live mode still shows at once.
+    entry.runtime_data.client.is_connected = False
+    entry.runtime_data._async_handle_disconnect()
+    await hass.async_block_till_done()
+    assert _state(hass, "sensor", "co2") == STATE_UNAVAILABLE

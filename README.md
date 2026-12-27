@@ -48,8 +48,8 @@ uses it under **Settings > Devices & services > Birdie > Configure**:
 
 - **Live** (default): Home Assistant stays connected and updates instantly. To
   use the app, turn off **Bluetooth connection**, open the app and let it sync,
-  then close the app and turn the switch back on. The other entities are
-  unavailable while the switch is off.
+  then close the app and turn the switch back on. While the
+  switch is off, Home Assistant shows the last readings for up to an hour.
 - **Shared**: Home Assistant connects briefly every 2 to 30 minutes (5 by
   default) and disconnects again, so the app can connect in between. Readings and
   the CO2 alarm can be late by that interval. While the app is connected, Home

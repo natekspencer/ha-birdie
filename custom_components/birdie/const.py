@@ -19,10 +19,11 @@ CONF_UPDATE_INTERVAL = "update_interval"
 DEFAULT_UPDATE_INTERVAL_MINUTES = 5
 MIN_UPDATE_INTERVAL_MINUTES = 2
 MAX_UPDATE_INTERVAL_MINUTES = 30
-# Shared mode: longest time to hold the connection, and how long the last
-# reading stays valid while the Birdie cannot be reached.
+# Shared mode: longest time to hold the connection.
 SHARED_SESSION_SECONDS = 60
-SHARED_MAX_READING_AGE_SECONDS = 3600
+# How long the last reading is shown while the connection is released or the
+# Birdie cannot be reached in shared mode.
+MAX_READING_AGE_SECONDS = 3600
 
 PLATFORMS: list[str] = ["sensor", "binary_sensor", "number", "switch"]
 PURIFIER_PLATFORMS: list[str] = ["sensor", "binary_sensor", "fan", "button"]

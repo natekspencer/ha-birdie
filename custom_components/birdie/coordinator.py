@@ -11,8 +11,9 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
@@ -28,7 +29,7 @@ from .const import (
     CONNECTION_MODE_SHARED,
     DEFAULT_UPDATE_INTERVAL_MINUTES,
     DOMAIN,
-    SHARED_MAX_READING_AGE_SECONDS,
+    MAX_READING_AGE_SECONDS,
     SHARED_SESSION_SECONDS,
     UNKNOWN_STATE,
 )
@@ -83,6 +84,7 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
         self._connect_lock = asyncio.Lock()
         self._expected_connected = False
         self._last_reading: datetime | None = None
+        self._cancel_expiry: CALLBACK_TYPE | None = None
 
     @property
     def model(self) -> str:
@@ -108,7 +110,38 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
     async def async_disable_connection(self) -> None:
         """Release the Bluetooth connection so another app can use the Birdie."""
         self._store_connection_enabled(False)
-        await self.async_disconnect()
+        if not self.shared and self.client.is_connected and self.data.available:
+            # Live values were current until this moment.
+            self._last_reading = dt_util.utcnow()
+        self._expected_connected = False
+        await self.client.async_disconnect()
+        self._schedule_expiry()
+        self._set_available(self._reading_is_recent())
+
+    @callback
+    def _schedule_expiry(self) -> None:
+        """Stop showing the last reading once it is too old."""
+        self._stop_expiry()
+        if self._last_reading is None:
+            return
+        age = (dt_util.utcnow() - self._last_reading).total_seconds()
+        self._cancel_expiry = async_call_later(
+            self.hass, max(0, MAX_READING_AGE_SECONDS - age), self._async_expire
+        )
+
+    @callback
+    def _async_expire(self, _now: datetime) -> None:
+        """Mark the values unavailable if no newer reading has arrived."""
+        self._cancel_expiry = None
+        if not self.client.is_connected and not self._reading_is_recent():
+            self._set_available(False)
+
+    @callback
+    def _stop_expiry(self) -> None:
+        """Cancel the pending expiry, if any."""
+        if self._cancel_expiry is not None:
+            self._cancel_expiry()
+            self._cancel_expiry = None
 
     @callback
     def _store_connection_enabled(self, enabled: bool) -> None:
@@ -150,15 +183,13 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
         else:
             self._last_reading = dt_util.utcnow()
             values.setdefault("firmware_version", None)
-        return self.data.updated(
-            **values, available=self.connection_enabled and self._reading_is_recent()
-        )
+        return self.data.updated(**values, available=self._reading_is_recent())
 
     def _reading_is_recent(self) -> bool:
-        """Return whether the last reading may still be shown (shared mode)."""
+        """Return whether the last reading may still be shown without a connection."""
         return self._last_reading is not None and (
             dt_util.utcnow() - self._last_reading
-        ) < timedelta(seconds=SHARED_MAX_READING_AGE_SECONDS)
+        ) < timedelta(seconds=MAX_READING_AGE_SECONDS)
 
     @asynccontextmanager
     async def _async_session(self) -> AsyncIterator[None]:
@@ -185,7 +216,8 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
                 return False
             self._expected_connected = True
             if not await self.client.async_connect():
-                self._set_available(False)
+                # After a release, the last reading stays until it is too old.
+                self._set_available(self._reading_is_recent())
                 return False
 
             initial_values = await self.client.async_read_initial()
@@ -196,6 +228,8 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
             # The firmware may have been updated while disconnected, and it decides
             # how the battery byte is read: never keep a version not read this time.
             initial_values.setdefault("firmware_version", None)
+            self._stop_expiry()
+            self._last_reading = None
             self._async_handle_values({**initial_values, "available": True})
             await self.client.async_start_notify()
             return True
@@ -208,6 +242,7 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
     async def async_disconnect(self) -> None:
         """Disconnect from the device and mark data unavailable."""
         self._expected_connected = False
+        self._stop_expiry()
         await self.client.async_disconnect()
         self._set_available(False)
 

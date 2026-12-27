@@ -177,6 +177,8 @@ async def test_switch_stops_polling(hass: HomeAssistant, freezer: FrozenDateTime
     await coordinator.async_disable_connection()
     await _wait(hass, freezer, 6)
     assert coordinator.client.connects == 1
+    assert _co2(hass) == "700"
+    await _wait(hass, freezer, 60)
     assert _co2(hass) == STATE_UNAVAILABLE
 
     await coordinator.async_enable_connection()
