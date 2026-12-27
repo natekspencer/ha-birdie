@@ -203,11 +203,11 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
         )
 
     async def async_set_cool_down(self, value: int) -> None:
-        """Write cool down minutes, read it back, and update coordinator data."""
+        """Write cooldown minutes, read it back, and update coordinator data."""
         if not 1 <= value <= 240:
-            raise HomeAssistantError("Cool down period must be between 1 and 240 minutes")
+            raise HomeAssistantError("Cooldown period must be between 1 and 240 minutes")
         await self._async_write(
-            self.client.async_write_cool_down, value, "cool_down_minutes", "cool down period"
+            self.client.async_write_cool_down, value, "cool_down_minutes", "cooldown period"
         )
 
     async def _async_write(

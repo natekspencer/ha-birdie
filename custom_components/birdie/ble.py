@@ -132,7 +132,7 @@ def parse_co2_threshold_ppm(data: bytes | bytearray | memoryview) -> int:
 
 
 def parse_cool_down_minutes(data: bytes | bytearray | memoryview) -> int:
-    """Parse the configured cool down period in minutes."""
+    """Parse the configured cooldown period in minutes."""
     return uint8(data)
 
 

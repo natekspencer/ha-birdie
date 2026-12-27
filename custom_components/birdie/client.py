@@ -272,7 +272,7 @@ class BirdieBleClient:
         return int(parsed["co2_threshold_ppm"])
 
     async def async_write_cool_down(self, value: int) -> int:
-        """Write cool down minutes and return the value read back from the device."""
+        """Write cooldown minutes and return the value read back from the device."""
         payload = int(value).to_bytes(1, "little", signed=False)
         data = await self._async_write_then_read(
             COOL_DOWN_PERIOD_CHARACTERISTIC_UUID, payload

@@ -174,7 +174,7 @@
         "name": "CO2 threshold"
       },
       "cool_down_period": {
-        "name": "Cool down period"
+        "name": "Cooldown period"
       }
     },
     "sensor": {

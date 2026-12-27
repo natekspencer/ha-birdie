@@ -27,7 +27,7 @@ custom repository of type **Integration**. Keep the Birdie entry under
 - Tested ESPHome Bluetooth Proxy support when active connections are enabled.
 - Connects only briefly for each new reading, so the Birdie app keeps working.
 - Shows the last reading for about an hour when the Birdie cannot be read.
-- Writable configuration entities for CO2 threshold and cool down period.
+- Writable configuration entities for CO2 threshold and cooldown period.
 - Standalone BLE probe tool for setup verification and diagnostics.
 - Birdie Podium Wi-Fi air purifier (beta, see below).
 - Birdie Pro firmware `1.6.0` and `1.6.1` BLE UUID compatibility.
@@ -43,7 +43,7 @@ custom repository of type **Integration**. Keep the Birdie entry under
 | CO2 alarm | Binary sensor | - | On when Birdie reports alarm state |
 | Battery | Sensor | % | Battery level mapped from the device enum |
 | CO2 threshold | Number | ppm | Writable, 400-5000 ppm |
-| Cool down period | Number | min | Writable, 1-240 min |
+| Cooldown period | Number | min | Writable, 1-240 min |
 
 ### Using the Birdie app alongside Home Assistant
 
