@@ -28,12 +28,17 @@ class BirdieEntity(CoordinatorEntity[BirdieCoordinator]):
     def device_info(self) -> DeviceInfo:
         """Return device registry information for this Birdie device."""
         data = self.coordinator.data
-        return DeviceInfo(
+        info = DeviceInfo(
             identifiers={(DOMAIN, self.coordinator.address)},
             connections={(CONNECTION_BLUETOOTH, self.coordinator.address)},
             manufacturer="Birdie",
             model=self.coordinator.model,
             name=self.coordinator.device_name,
-            sw_version=data.firmware_version,
-            hw_version=data.hardware_version,
         )
+        # Unknown until the first reading. Passing None would erase the versions
+        # known from before a restart.
+        if data.firmware_version:
+            info["sw_version"] = data.firmware_version
+        if data.hardware_version:
+            info["hw_version"] = data.hardware_version
+        return info

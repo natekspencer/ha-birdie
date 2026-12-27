@@ -14,6 +14,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
@@ -141,7 +142,31 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
             _LOGGER.debug(
                 "Read Birdie %s and released it: co2=%s ppm", self.address, values["co2_ppm"]
             )
+            self._update_device_versions(values)
         return self.data.updated(**values, available=self._reading_is_recent())
+
+    @callback
+    def _update_device_versions(self, values: dict[str, Any]) -> None:
+        """Show the versions just read on the device page.
+
+        Home Assistant only looks at device_info when the entities are added,
+        which is before the first reading. A version that was not read is left as is.
+        """
+        versions = {
+            field: values[key]
+            for field, key in (
+                ("sw_version", "firmware_version"),
+                ("hw_version", "hardware_version"),
+            )
+            if values.get(key)
+        }
+        if not versions:
+            return
+        registry = dr.async_get(self.hass)
+        for device in dr.async_entries_for_config_entry(
+            registry, self.config_entry.entry_id
+        ):
+            registry.async_update_device(device.id, **versions)
 
     def _reading_is_recent(self) -> bool:
         """Return whether the last reading may still be shown."""

@@ -15,6 +15,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_ADDRESS, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -42,6 +43,7 @@ class FakeClient:
         self.hangs = False
         self.connects = 0
         self.co2 = 700
+        self.versions = {"firmware_version": "1.7.0", "hardware_version": "1.0.0"}
 
     async def async_connect(self) -> bool:
         self.connects += 1
@@ -54,7 +56,7 @@ class FakeClient:
         if self.drops_while_reading:
             self.is_connected = False
             return {"co2_ppm": 9999}
-        return {"co2_ppm": self.co2, "firmware_version": "1.7.0"}
+        return {"co2_ppm": self.co2, **self.versions}
 
     async def async_write_co2_threshold(self, value: int) -> int:
         assert self.is_connected
@@ -255,3 +257,34 @@ async def test_failed_catch_up_does_not_loop(
         _advertise(entry, 427)
         await hass.async_block_till_done(wait_background_tasks=True)
     assert client.connects == 3
+
+
+def _versions(hass: HomeAssistant, entry: MockConfigEntry) -> tuple[str | None, str | None]:
+    [device] = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    return device.sw_version, device.hw_version
+
+
+async def test_device_page_shows_the_versions(hass: HomeAssistant) -> None:
+    entry = await _setup(hass, heard=False)
+    assert _versions(hass, entry) == (None, None)
+
+    _advertise(entry, None)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _versions(hass, entry) == ("1.7.0", "1.0.0")
+
+    # A firmware update shows up at the next reading.
+    client = entry.runtime_data.client
+    client.versions = {"firmware_version": "1.7.4", "hardware_version": "1.0.0"}
+    await entry.runtime_data.async_refresh()
+    assert _versions(hass, entry) == ("1.7.4", "1.0.0")
+
+    # Versions that could not be read this time stay as they were.
+    client.versions = {}
+    await entry.runtime_data.async_refresh()
+    assert _versions(hass, entry) == ("1.7.4", "1.0.0")
+
+    # So do they after a restart, before the Birdie is heard again.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.client.connects == 0
+    assert _versions(hass, entry) == ("1.7.4", "1.0.0")
