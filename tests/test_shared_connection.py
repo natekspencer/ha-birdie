@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -30,6 +31,7 @@ from custom_components.birdie.const import (
     CONF_UPDATE_INTERVAL,
     DOMAIN,
     ENTRY_TYPE_PURIFIER,
+    SILICON_LABS_MANUFACTURER_ID,
 )
 
 ADDRESS = "AA:BB:CC:11:22:33"
@@ -218,3 +220,63 @@ async def test_options_switch_mode_and_keep_the_switch(hass: HomeAssistant) -> N
 def test_purifiers_have_no_options() -> None:
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_ENTRY_TYPE: ENTRY_TYPE_PURIFIER})
     assert not BirdieConfigFlow.async_supports_options_flow(entry)
+
+
+def _advertise(entry: MockConfigEntry, co2: int | None) -> None:
+    data = {} if co2 is None else {SILICON_LABS_MANUFACTURER_ID: co2.to_bytes(2, "big")}
+    entry.runtime_data.async_handle_advertisement(SimpleNamespace(manufacturer_data=data))
+
+
+async def test_new_reading_is_read_when_announced(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    entry = await _setup(hass, SHARED)
+    client = entry.runtime_data.client
+    _advertise(entry, 427)
+    _advertise(entry, 427)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert client.connects == 1
+
+    await _wait(hass, freezer, 1)
+    client.co2 = 626
+    _advertise(entry, 491)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert (client.connects, client.is_connected) == (2, False)
+    # The value comes from the Birdie, not from the advertisement.
+    assert _co2(hass) == "626"
+
+
+async def test_timer_stays_clear_of_the_next_measurement(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    entry = await _setup(hass, SHARED)
+    client = entry.runtime_data.client
+    _advertise(entry, 427)
+    await _wait(hass, freezer, 1)
+    _advertise(entry, 491)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert client.connects == 2
+
+    await _wait(hass, freezer, 10.5)
+    assert client.connects == 2
+    await _wait(hass, freezer, 1)
+    assert client.connects == 3
+
+
+async def test_first_advertisement_after_failed_setup_reads(hass: HomeAssistant) -> None:
+    with patch.object(FakeClient, "async_connect", return_value=False):
+        entry = await _setup(hass, SHARED)
+    assert _co2(hass) == STATE_UNAVAILABLE
+    async_fire_time_changed(hass)
+    _advertise(entry, None)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _co2(hass) == "700"
+
+
+async def test_announcement_is_ignored_while_released(hass: HomeAssistant) -> None:
+    entry = await _setup(hass, SHARED)
+    _advertise(entry, 427)
+    await entry.runtime_data.async_disable_connection()
+    _advertise(entry, 491)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.runtime_data.client.connects == 1

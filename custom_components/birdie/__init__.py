@@ -43,8 +43,8 @@ async def async_setup_entry(hass: Any, entry: Any) -> bool:
         service_info: Any,
         change: Any,
     ) -> None:
-        """Reconnect when Home Assistant sees this BLE address again."""
-        hass.async_create_task(coordinator.async_connect_if_expected())
+        """Tell the coordinator that this BLE address was seen."""
+        coordinator.async_handle_advertisement(service_info)
 
     entry.async_on_unload(
         bluetooth.async_register_callback(

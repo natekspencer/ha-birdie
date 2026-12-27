@@ -16,9 +16,13 @@ CONF_CONNECTION_MODE = "connection_mode"
 CONNECTION_MODE_LIVE = "live"
 CONNECTION_MODE_SHARED = "shared"
 CONF_UPDATE_INTERVAL = "update_interval"
-DEFAULT_UPDATE_INTERVAL_MINUTES = 5
+DEFAULT_UPDATE_INTERVAL_MINUTES = 10
 MIN_UPDATE_INTERVAL_MINUTES = 2
 MAX_UPDATE_INTERVAL_MINUTES = 30
+# Firmware 1.7 measures about every 10 minutes and then changes the CO2 value in
+# its advertisement, but only if nothing is connected at that moment. The timer
+# is then only a backup, and has to stay clear of the next measurement.
+BROADCAST_BACKUP_INTERVAL_MINUTES = 11
 # Shared mode: longest time to hold the connection.
 SHARED_SESSION_SECONDS = 60
 # How long the last reading is shown while the connection is released or the

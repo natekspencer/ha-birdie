@@ -150,8 +150,8 @@
           "update_interval": "Update interval"
         },
         "data_description": {
-          "connection_mode": "When shared, readings and the CO2 alarm can be late by up to the update interval, or longer while the app is connected.",
-          "update_interval": "Only used when the connection is shared."
+          "connection_mode": "When shared, values pause while the app is connected. With firmware 1.7 or newer, Home Assistant connects when the Birdie has a new reading, about every 10 minutes.",
+          "update_interval": "Only used when the connection is shared. With firmware 1.7 or newer it is a backup, used after 11 minutes at the earliest."
         }
       }
     }
@@ -160,7 +160,7 @@
     "connection_mode": {
       "options": {
         "live": "Live: stay connected for instant updates",
-        "shared": "Shared: connect briefly at each update so the Birdie app can connect in between"
+        "shared": "Shared: connect briefly for each reading so the Birdie app can connect in between"
       }
     }
   },

@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import Any
 
+from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
@@ -22,6 +23,7 @@ from .client import BirdieBleClient, BirdieBleError
 from .compat import async_clear_advertisement_history
 from .const import (
     BIRDIE_STATE_VALUES,
+    BROADCAST_BACKUP_INTERVAL_MINUTES,
     CONF_CONNECTION_ENABLED,
     CONF_CONNECTION_MODE,
     CONF_NAME,
@@ -31,6 +33,7 @@ from .const import (
     DOMAIN,
     MAX_READING_AGE_SECONDS,
     SHARED_SESSION_SECONDS,
+    SILICON_LABS_MANUFACTURER_ID,
     UNKNOWN_STATE,
 )
 from .models import BirdieData
@@ -65,12 +68,13 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
         name = entry.data.get(CONF_NAME) or entry.title or address
         self.shared = entry.options.get(CONF_CONNECTION_MODE) == CONNECTION_MODE_SHARED
         interval = entry.options.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL_MINUTES)
+        self._timer_interval = timedelta(minutes=interval)
         super().__init__(
             hass,
             _LOGGER,
             config_entry=entry,
             name=DOMAIN,
-            update_interval=timedelta(minutes=interval) if self.shared else None,
+            update_interval=self._timer_interval if self.shared else None,
         )
         self.address = address
         self.device_name = name
@@ -85,6 +89,7 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
         self._expected_connected = False
         self._last_reading: datetime | None = None
         self._cancel_expiry: CALLBACK_TYPE | None = None
+        self._broadcast: bytes | None = None
 
     @property
     def model(self) -> str:
@@ -166,6 +171,36 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
             return self.data.available
         return await self.async_connect()
 
+    @callback
+    def async_handle_advertisement(self, service_info: BluetoothServiceInfoBleak) -> None:
+        """Reconnect in live mode; in shared mode, read when there is a new reading."""
+        if not self.shared:
+            self.hass.async_create_task(self.async_connect_if_expected())
+            return
+        if self._is_new_reading(service_info) and self.connection_enabled:
+            _LOGGER.debug("Birdie %s announced a new reading", self.address)
+            self.config_entry.async_create_background_task(
+                self.hass, self.async_request_refresh(), f"{DOMAIN} read {self.address}"
+            )
+
+    @callback
+    def _is_new_reading(self, service_info: BluetoothServiceInfoBleak) -> bool:
+        """Return whether the Birdie advertises that it has measured again.
+
+        The advertised CO2 is only a cue. It misses measurements made while
+        something was connected, so the values themselves are always read.
+        """
+        previous = self._broadcast
+        broadcast = service_info.manufacturer_data.get(SILICON_LABS_MANUFACTURER_ID)
+        if broadcast is not None:
+            self._broadcast = broadcast
+            self.update_interval = max(
+                self._timer_interval, timedelta(minutes=BROADCAST_BACKUP_INTERVAL_MINUTES)
+            )
+        if self._last_reading is None:
+            return True  # The Birdie was not in reach before.
+        return previous is not None and broadcast is not None and broadcast != previous
+
     async def _async_update_data(self) -> BirdieData:
         """Read the Birdie once and release it again (shared mode)."""
         if not self.shared:
@@ -183,6 +218,9 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
         else:
             self._last_reading = dt_util.utcnow()
             values.setdefault("firmware_version", None)
+            _LOGGER.debug(
+                "Read Birdie %s and released it: co2=%s ppm", self.address, values["co2_ppm"]
+            )
         return self.data.updated(**values, available=self._reading_is_recent())
 
     def _reading_is_recent(self) -> bool:
