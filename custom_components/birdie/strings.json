@@ -140,6 +140,30 @@
       }
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Bluetooth connection",
+        "description": "A Birdie accepts one Bluetooth connection at a time. Choose whether Home Assistant keeps it or shares it with the Birdie app.",
+        "data": {
+          "connection_mode": "Connection",
+          "update_interval": "Update interval"
+        },
+        "data_description": {
+          "connection_mode": "When shared, readings and the CO2 alarm can be late by up to the update interval, or longer while the app is connected.",
+          "update_interval": "Only used when the connection is shared."
+        }
+      }
+    }
+  },
+  "selector": {
+    "connection_mode": {
+      "options": {
+        "live": "Live: stay connected for instant updates",
+        "shared": "Shared: connect briefly at each update so the Birdie app can connect in between"
+      }
+    }
+  },
   "entity": {
     "binary_sensor": {
       "filter_replacement": {

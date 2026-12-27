@@ -10,6 +10,19 @@ DOMAIN = "birdie"
 CONF_NAME = "name"
 # Entry option: False while the user has released the Bluetooth connection.
 CONF_CONNECTION_ENABLED = "connection_enabled"
+# Entry options: hold the connection for live updates, or connect briefly every
+# few minutes so the Birdie app can connect in between.
+CONF_CONNECTION_MODE = "connection_mode"
+CONNECTION_MODE_LIVE = "live"
+CONNECTION_MODE_SHARED = "shared"
+CONF_UPDATE_INTERVAL = "update_interval"
+DEFAULT_UPDATE_INTERVAL_MINUTES = 5
+MIN_UPDATE_INTERVAL_MINUTES = 2
+MAX_UPDATE_INTERVAL_MINUTES = 30
+# Shared mode: longest time to hold the connection, and how long the last
+# reading stays valid while the Birdie cannot be reached.
+SHARED_SESSION_SECONDS = 60
+SHARED_MAX_READING_AGE_SECONDS = 3600
 
 PLATFORMS: list[str] = ["sensor", "binary_sensor", "number", "switch"]
 PURIFIER_PLATFORMS: list[str] = ["sensor", "binary_sensor", "fan", "button"]

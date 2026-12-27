@@ -25,7 +25,7 @@ async def async_get_config_entry_diagnostics(
         "last_update_success": coordinator.last_update_success,
     }
     if not is_purifier_entry_data(entry.data):
-        result["connection_enabled"] = coordinator.connection_enabled
+        result["options"] = dict(entry.options)
         result["data"] = async_redact_data(asdict(coordinator.data), TO_REDACT)
         result["data"]["battery_percent"] = coordinator.data.battery_percent
         return result

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -11,6 +14,7 @@ from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.util import dt as dt_util
 
 from .ble import normalize_address
 from .client import BirdieBleClient, BirdieBleError
@@ -18,8 +22,14 @@ from .compat import async_clear_advertisement_history
 from .const import (
     BIRDIE_STATE_VALUES,
     CONF_CONNECTION_ENABLED,
+    CONF_CONNECTION_MODE,
     CONF_NAME,
+    CONF_UPDATE_INTERVAL,
+    CONNECTION_MODE_SHARED,
+    DEFAULT_UPDATE_INTERVAL_MINUTES,
     DOMAIN,
+    SHARED_MAX_READING_AGE_SECONDS,
+    SHARED_SESSION_SECONDS,
     UNKNOWN_STATE,
 )
 from .models import BirdieData
@@ -52,7 +62,15 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
         """Initialize the coordinator."""
         address = normalize_address(entry.data[CONF_ADDRESS])
         name = entry.data.get(CONF_NAME) or entry.title or address
-        super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN)
+        self.shared = entry.options.get(CONF_CONNECTION_MODE) == CONNECTION_MODE_SHARED
+        interval = entry.options.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL_MINUTES)
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=DOMAIN,
+            update_interval=timedelta(minutes=interval) if self.shared else None,
+        )
         self.address = address
         self.device_name = name
         self.data = BirdieData(address=address, name=name)
@@ -64,6 +82,7 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
         )
         self._connect_lock = asyncio.Lock()
         self._expected_connected = False
+        self._last_reading: datetime | None = None
 
     @property
     def model(self) -> str:
@@ -102,10 +121,62 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
 
     async def _async_resume(self) -> None:
         """Connect now, or as soon as the Birdie advertises again."""
-        if not await self.async_connect() and self.connection_enabled:
+        if not await self.async_start() and not self.shared and self.connection_enabled:
             # Advertisements that look the same as before are not reported, so
             # without this the reconnect could be missed.
             async_clear_advertisement_history(self.hass, self.address)
+
+    async def async_start(self) -> bool:
+        """Get the first readings, and in live mode stay connected."""
+        if self.shared:
+            await self.async_refresh()
+            return self.data.available
+        return await self.async_connect()
+
+    async def _async_update_data(self) -> BirdieData:
+        """Read the Birdie once and release it again (shared mode)."""
+        if not self.shared:
+            return self.data
+        values: dict[str, Any] = {}
+        try:
+            async with self._async_session():
+                values = await self.client.async_read_initial()
+                if not self.client.is_connected or "co2_ppm" not in values:
+                    raise BirdieBleError("the connection was lost while reading")
+        except BirdieBleError as err:
+            # Expected while the Birdie app is connected; the next poll retries.
+            _LOGGER.debug("No new reading from Birdie %s: %s", self.address, err)
+            values = {}
+        else:
+            self._last_reading = dt_util.utcnow()
+            values.setdefault("firmware_version", None)
+        return self.data.updated(
+            **values, available=self.connection_enabled and self._reading_is_recent()
+        )
+
+    def _reading_is_recent(self) -> bool:
+        """Return whether the last reading may still be shown (shared mode)."""
+        return self._last_reading is not None and (
+            dt_util.utcnow() - self._last_reading
+        ) < timedelta(seconds=SHARED_MAX_READING_AGE_SECONDS)
+
+    @asynccontextmanager
+    async def _async_session(self) -> AsyncIterator[None]:
+        """Connect for one short exchange and always release the Birdie after it."""
+        async with self._connect_lock:
+            if not self.connection_enabled:
+                raise BirdieBleError("the Bluetooth connection is switched off")
+            try:
+                async with asyncio.timeout(SHARED_SESSION_SECONDS):
+                    if not await self.client.async_connect():
+                        raise BirdieBleError("not reachable, or in use by the Birdie app")
+                    if not self.connection_enabled:
+                        raise BirdieBleError("the Bluetooth connection is switched off")
+                    yield
+            except TimeoutError as err:
+                raise BirdieBleError("timed out") from err
+            finally:
+                await self.client.async_disconnect()
 
     async def async_connect(self) -> bool:
         """Connect, read initial values, and subscribe to notifications."""
@@ -144,23 +215,33 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
         """Write CO2 threshold, read it back, and update coordinator data."""
         if not 400 <= value <= 5000:
             raise HomeAssistantError("CO2 threshold must be between 400 and 5000 ppm")
-        await self._async_ensure_connected()
-        try:
-            read_back = await self.client.async_write_co2_threshold(value)
-        except BirdieBleError as err:
-            raise HomeAssistantError(f"Unable to write CO2 threshold: {err}") from err
-        self._async_handle_values({"co2_threshold_ppm": read_back, "available": True})
+        await self._async_write(
+            self.client.async_write_co2_threshold, value, "co2_threshold_ppm", "CO2 threshold"
+        )
 
     async def async_set_cool_down(self, value: int) -> None:
         """Write cool down minutes, read it back, and update coordinator data."""
         if not 1 <= value <= 240:
             raise HomeAssistantError("Cool down period must be between 1 and 240 minutes")
-        await self._async_ensure_connected()
+        await self._async_write(
+            self.client.async_write_cool_down, value, "cool_down_minutes", "cool down period"
+        )
+
+    async def _async_write(
+        self, write: Callable[[int], Awaitable[int]], value: int, field: str, label: str
+    ) -> None:
+        """Write a setting and store the value the Birdie reports back."""
         try:
-            read_back = await self.client.async_write_cool_down(value)
+            if self.shared:
+                async with self._async_session():
+                    read_back = await write(value)
+                self._async_handle_values({field: read_back})
+                return
+            await self._async_ensure_connected()
+            read_back = await write(value)
         except BirdieBleError as err:
-            raise HomeAssistantError(f"Unable to write cool down period: {err}") from err
-        self._async_handle_values({"cool_down_minutes": read_back, "available": True})
+            raise HomeAssistantError(f"Unable to write {label}: {err}") from err
+        self._async_handle_values({field: read_back, "available": True})
 
     async def _async_ensure_connected(self) -> None:
         """Ensure the BLE client is connected before a write."""
@@ -197,6 +278,8 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
     @callback
     def _async_handle_disconnect(self) -> None:
         """Mark the device unavailable after an unexpected disconnect."""
+        if self.shared:
+            return  # The poll that was interrupted decides.
         self._set_available(False)
 
     @callback

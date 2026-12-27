@@ -43,11 +43,21 @@ install it.
 
 ### Using the Birdie app alongside Home Assistant
 
-A Birdie accepts one Bluetooth connection at a time, and Home Assistant normally
-holds it. To use the app, turn off **Bluetooth connection**, open the app and let
-it sync, then close the app and turn the switch back on. The other entities are
-unavailable while the switch is off, and the switch keeps its position when Home
-Assistant restarts.
+A Birdie accepts one Bluetooth connection at a time. Choose how Home Assistant
+uses it under **Settings > Devices & services > Birdie > Configure**:
+
+- **Live** (default): Home Assistant stays connected and updates instantly. To
+  use the app, turn off **Bluetooth connection**, open the app and let it sync,
+  then close the app and turn the switch back on. The other entities are
+  unavailable while the switch is off.
+- **Shared**: Home Assistant connects briefly every 2 to 30 minutes (5 by
+  default) and disconnects again, so the app can connect in between. Readings and
+  the CO2 alarm can be late by that interval. While the app is connected, Home
+  Assistant shows the last reading for up to an hour. Close the app when you are
+  done so that Home Assistant can connect again.
+
+The switch works in both modes and keeps its position when Home Assistant
+restarts.
 
 The Birdie stores readings itself. In version 1.0.16 of the Android app, each
 connection downloads those stored readings and uploads the ones missing from your
