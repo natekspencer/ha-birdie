@@ -24,7 +24,9 @@ MAX_UPDATE_INTERVAL_MINUTES = 30
 # is then only a backup, and has to stay clear of the next measurement.
 BROADCAST_BACKUP_INTERVAL_MINUTES = 11
 # Shared mode: longest time to hold the connection.
+# Two attempts of CONNECT_TIMEOUT seconds leave enough of it for reading.
 SHARED_SESSION_SECONDS = 60
+SHARED_CONNECT_ATTEMPTS = 2
 # How long the last reading is shown while the connection is released or the
 # Birdie cannot be reached in shared mode.
 MAX_READING_AGE_SECONDS = 3600

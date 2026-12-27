@@ -32,6 +32,7 @@ from .const import (
     DEFAULT_UPDATE_INTERVAL_MINUTES,
     DOMAIN,
     MAX_READING_AGE_SECONDS,
+    SHARED_CONNECT_ATTEMPTS,
     SHARED_SESSION_SECONDS,
     SILICON_LABS_MANUFACTURER_ID,
     UNKNOWN_STATE,
@@ -237,7 +238,7 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
                 raise BirdieBleError("the Bluetooth connection is switched off")
             try:
                 async with asyncio.timeout(SHARED_SESSION_SECONDS):
-                    if not await self.client.async_connect():
+                    if not await self.client.async_connect(SHARED_CONNECT_ATTEMPTS):
                         raise BirdieBleError("not reachable, or in use by the Birdie app")
                     if not self.connection_enabled:
                         raise BirdieBleError("the Bluetooth connection is switched off")

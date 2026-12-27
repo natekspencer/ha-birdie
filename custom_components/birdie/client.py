@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 import logging
 from typing import Any
 
@@ -98,7 +98,7 @@ class BirdieBleClient:
         """Return true if the BLE client is connected."""
         return bool(self._client and self._client.is_connected)
 
-    async def async_connect(self) -> bool:
+    async def async_connect(self, max_attempts: int = 3) -> bool:
         """Connect to the BLE device."""
         if self.is_connected:
             return True
@@ -116,15 +116,17 @@ class BirdieBleClient:
         self._expected_disconnect = False
 
         try:
-            client = await establish_connection(
-                client_class,
-                ble_device,
-                self.address,
-                disconnected_callback=self._handle_disconnect,
-                max_attempts=3,
-                timeout=CONNECT_TIMEOUT,
-                use_services_cache=False,
-                **client_kwargs,
+            client = await self._async_establish(
+                establish_connection(
+                    client_class,
+                    ble_device,
+                    self.address,
+                    disconnected_callback=self._handle_disconnect,
+                    max_attempts=max_attempts,
+                    timeout=CONNECT_TIMEOUT,
+                    use_services_cache=False,
+                    **client_kwargs,
+                )
             )
         except (BleakError, TimeoutError, asyncio.TimeoutError, OSError):
             return False
@@ -147,6 +149,40 @@ class BirdieBleClient:
 
         _LOGGER.info("Connected to Birdie %s", self.address)
         return True
+
+    async def _async_establish(
+        self, connect: Coroutine[Any, Any, BleakClient]
+    ) -> BleakClient:
+        """Wait for a connection attempt without ever cancelling it.
+
+        A cancelled attempt can stay pending in the operating system (seen on
+        macOS) and connect later without anyone knowing, which locks out the
+        Birdie app. So let an abandoned attempt finish, then release it.
+        """
+        attempt = self._hass.async_create_background_task(
+            connect, f"birdie connect {self.address}"
+        )
+        try:
+            await asyncio.wait([attempt])
+        except asyncio.CancelledError:
+            attempt.add_done_callback(self._release_abandoned)
+            raise
+        return attempt.result()
+
+    def _release_abandoned(self, attempt: asyncio.Task[BleakClient]) -> None:
+        """Disconnect a connection nobody is waiting for any more."""
+        if attempt.cancelled() or attempt.exception() is not None:
+            return
+        self._hass.async_create_background_task(
+            self._async_release(attempt.result()), f"birdie release {self.address}"
+        )
+
+    async def _async_release(self, client: BleakClient) -> None:
+        """Disconnect a client, ignoring Bluetooth errors."""
+        try:
+            await client.disconnect()
+        except (BleakError, TimeoutError, OSError) as err:
+            _LOGGER.debug("Unable to release Birdie %s: %s", self.address, err)
 
     async def _async_ble_device(
         self,

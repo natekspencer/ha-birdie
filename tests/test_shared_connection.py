@@ -52,7 +52,7 @@ class FakeClient:
         self.notifying = False
         self.co2 = 700
 
-    async def async_connect(self) -> bool:
+    async def async_connect(self, max_attempts: int = 3) -> bool:
         self.connects += 1
         self.is_connected = self.reachable
         return self.is_connected
