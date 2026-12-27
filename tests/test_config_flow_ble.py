@@ -95,3 +95,35 @@ async def test_manual_ble_setup_via_menu(hass: HomeAssistant) -> None:
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"] == {CONF_ADDRESS: ADDRESS, CONF_NAME: "Office Birdie"}
+
+
+@pytest.mark.usefixtures("mock_bluetooth")
+@pytest.mark.parametrize("found", [True, False])
+async def test_form_is_shown_after_the_scan(hass: HomeAssistant, found: bool) -> None:
+    """The input that the scan step leaves behind is not a filled-in form."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with (
+        patch("custom_components.birdie.config_flow.DISCOVERY_TIMEOUT", 0),
+        patch(
+            "custom_components.birdie.config_flow.async_discovered_service_info",
+            return_value=[_birdie_pro_service_info()] if found else [],
+        ),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"next_step_id": "ble"}
+        )
+        # A Birdie that is already known needs no scan, so its form opens at once.
+        if not found:
+            assert result["type"] is FlowResultType.SHOW_PROGRESS
+            await hass.async_block_till_done()
+            result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "ble"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_ADDRESS: ADDRESS}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_ADDRESS] == ADDRESS

@@ -182,6 +182,7 @@ class BirdieConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_ble(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Handle manual setup of a Bluetooth device."""
+        user_input = _form_input(user_input, CONF_ADDRESS)
         if user_input is not None:
             address = normalize_address(user_input[CONF_ADDRESS])
             title = user_input.get(CONF_NAME) or self._discovered_devices.get(address) or address
