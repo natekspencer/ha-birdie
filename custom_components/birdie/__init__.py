@@ -29,7 +29,7 @@ async def async_setup_entry(hass: Any, entry: Any) -> bool:
     hass.data[DOMAIN][entry.entry_id] = coordinator
     entry.runtime_data = coordinator
 
-    if coordinator.connection_enabled and not await coordinator.async_start():
+    if not await coordinator.async_start():
         _LOGGER.info(
             "Birdie %s could not be read yet; its entities stay unavailable until it is heard",
             coordinator.address,

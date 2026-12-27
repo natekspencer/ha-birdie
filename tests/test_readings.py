@@ -73,11 +73,10 @@ def fake_client() -> Iterator[None]:
         yield
 
 
-async def _setup(hass: HomeAssistant, options: dict[str, Any] | None = None) -> MockConfigEntry:
+async def _setup(hass: HomeAssistant) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=DOMAIN,
         data={CONF_ADDRESS: ADDRESS, CONF_NAME: "Birdie Pro"},
-        options=options or {},
         unique_id=ADDRESS,
     )
     entry.add_to_hass(hass)
@@ -155,28 +154,6 @@ async def test_settings_connect_only_for_the_write(hass: HomeAssistant) -> None:
         await coordinator.async_set_cool_down(30)
 
 
-async def test_switch_stops_polling(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
-    coordinator = (await _setup(hass)).runtime_data
-    await coordinator.async_disable_connection()
-    await _wait(hass, freezer, 12)
-    assert coordinator.client.connects == 1
-    assert _co2(hass) == "700"
-    await _wait(hass, freezer, 60)
-    assert _co2(hass) == STATE_UNAVAILABLE
-
-    await coordinator.async_enable_connection()
-    await hass.async_block_till_done(wait_background_tasks=True)
-    assert coordinator.client.connects == 2
-    assert _co2(hass) == "700"
-
-
-async def test_former_options_are_ignored(hass: HomeAssistant) -> None:
-    entry = await _setup(hass, {"connection_mode": "live", "update_interval": 2})
-    assert entry.runtime_data.update_interval == timedelta(minutes=11)
-    assert not entry.runtime_data.client.is_connected
-    assert _co2(hass) == "700"
-
-
 def _advertise(entry: MockConfigEntry, co2: int | None) -> None:
     data = {} if co2 is None else {SILICON_LABS_MANUFACTURER_ID: co2.to_bytes(2, "big")}
     entry.runtime_data.async_handle_advertisement(SimpleNamespace(manufacturer_data=data))
@@ -226,15 +203,6 @@ async def test_first_advertisement_after_failed_setup_reads(hass: HomeAssistant)
     _advertise(entry, None)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert _co2(hass) == "700"
-
-
-async def test_announcement_is_ignored_while_released(hass: HomeAssistant) -> None:
-    entry = await _setup(hass)
-    _advertise(entry, 427)
-    await entry.runtime_data.async_disable_connection()
-    _advertise(entry, 491)
-    await hass.async_block_till_done(wait_background_tasks=True)
-    assert entry.runtime_data.client.connects == 1
 
 
 async def test_catches_up_when_the_app_lets_go(

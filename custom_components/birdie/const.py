@@ -8,8 +8,6 @@ from typing import Any
 DOMAIN = "birdie"
 
 CONF_NAME = "name"
-# Entry option: False while Home Assistant must leave the Birdie alone.
-CONF_CONNECTION_ENABLED = "connection_enabled"
 # Minutes until the Birdie is read without an announcement.
 # Firmware 1.7 measures about every 10 minutes, and about every 2 minutes while
 # it is down. It then changes the CO2 value in its advertisement, but only if
@@ -23,7 +21,7 @@ CONNECT_ATTEMPTS = 2
 # How long the last reading is shown while the Birdie cannot be read.
 MAX_READING_AGE_SECONDS = 3600
 
-PLATFORMS: list[str] = ["sensor", "binary_sensor", "number", "switch"]
+PLATFORMS: list[str] = ["sensor", "binary_sensor", "number"]
 PURIFIER_PLATFORMS: list[str] = ["sensor", "binary_sensor", "fan", "button"]
 
 # Config entry types. Entries created before purifier support have no type

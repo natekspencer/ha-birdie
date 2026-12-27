@@ -39,7 +39,6 @@ install it.
 | Battery | Sensor | % | Battery level mapped from the device enum |
 | CO2 threshold | Number | ppm | Writable, 400-5000 ppm |
 | Cool down period | Number | min | Writable, 1-240 min |
-| Bluetooth connection | Switch | - | Turn off to keep Home Assistant from connecting |
 
 ### Using the Birdie app alongside Home Assistant
 
@@ -57,9 +56,9 @@ hour. When you are done, close the app completely: on Android, swipe it away fro
 the recent apps, because the Back button can leave it connected. Home Assistant
 then reads the Birdie as soon as it is free.
 
-If the app has trouble connecting, turn off **Bluetooth connection** to keep Home
-Assistant away until you turn it back on. The switch keeps its position when Home
-Assistant restarts.
+To keep Home Assistant away completely, for example during a firmware update,
+disable the Birdie entry under **Settings > Devices & services** and enable it
+again afterwards.
 
 The Birdie stores readings itself. In version 1.0.16 of the Android app, each
 connection downloads those stored readings and uploads the ones missing from your

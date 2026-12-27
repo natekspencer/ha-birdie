@@ -21,7 +21,6 @@ from .ble import normalize_address
 from .client import BirdieBleClient, BirdieBleError
 from .compat import async_clear_advertisement_history
 from .const import (
-    CONF_CONNECTION_ENABLED,
     CONF_NAME,
     DOMAIN,
     MAX_READING_AGE_SECONDS,
@@ -87,34 +86,6 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
             return "Birdie Pro"
         return "Birdie"
 
-    @property
-    def connection_enabled(self) -> bool:
-        """Return whether Home Assistant may connect to the Birdie."""
-        return self.config_entry.options.get(CONF_CONNECTION_ENABLED, True)
-
-    async def async_enable_connection(self) -> None:
-        """Allow connections again, and read the Birdie now."""
-        self._store_connection_enabled(True)
-        # Connecting can take a minute, for example while the Birdie app still
-        # holds the connection, so do not make the caller wait for it.
-        self.config_entry.async_create_background_task(
-            self.hass, self.async_refresh(), f"{DOMAIN} resume {self.address}"
-        )
-
-    async def async_disable_connection(self) -> None:
-        """Stop connecting, so another app can use the Birdie undisturbed."""
-        self._store_connection_enabled(False)
-        await self.client.async_disconnect()
-
-    @callback
-    def _store_connection_enabled(self, enabled: bool) -> None:
-        """Remember the choice across restarts and update the entities."""
-        self.hass.config_entries.async_update_entry(
-            self.config_entry,
-            options={**self.config_entry.options, CONF_CONNECTION_ENABLED: enabled},
-        )
-        self.async_update_listeners()
-
     async def async_start(self) -> bool:
         """Get the first reading and return whether that worked."""
         await self.async_refresh()
@@ -124,8 +95,6 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
     def async_handle_advertisement(self, service_info: BluetoothServiceInfoBleak) -> None:
         """Read the Birdie when it has a new reading or is back after a missed one."""
         announced = self._is_new_reading(service_info)
-        if not self.connection_enabled:
-            return
         if self._missed_reading:
             self._missed_reading = False
             self._catching_up = True
@@ -166,7 +135,7 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
             # Read as soon as the Birdie is heard again, which is when the app lets
             # go of it. If that fails too, wait for the next announcement or timer
             # instead of trying over and over.
-            self._missed_reading = self.connection_enabled and not catching_up
+            self._missed_reading = not catching_up
             if self._missed_reading:
                 async_clear_advertisement_history(self.hass, self.address)
         else:
@@ -188,14 +157,10 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
     async def _async_session(self) -> AsyncIterator[None]:
         """Connect for one short exchange and always release the Birdie after it."""
         async with self._connect_lock:
-            if not self.connection_enabled:
-                raise BirdieBleError("the Bluetooth connection is switched off")
             try:
                 async with asyncio.timeout(SESSION_SECONDS):
                     if not await self.client.async_connect():
                         raise BirdieBleError("not reachable, or in use by the Birdie app")
-                    if not self.connection_enabled:
-                        raise BirdieBleError("the Bluetooth connection is switched off")
                     yield
             except TimeoutError as err:
                 raise BirdieBleError("timed out") from err
