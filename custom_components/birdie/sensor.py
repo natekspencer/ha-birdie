@@ -63,7 +63,6 @@ SENSORS: tuple[BirdieSensorEntityDescription, ...] = (
         key="state",
         translation_key="state",
         device_class=SensorDeviceClass.ENUM,
-        entity_category=EntityCategory.DIAGNOSTIC,
         options=["up", "down", "cooldown", UNKNOWN_STATE],
         value_fn=lambda data: data.birdie_state_value,
     ),
