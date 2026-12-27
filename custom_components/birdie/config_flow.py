@@ -20,15 +20,9 @@ from homeassistant.components.bluetooth import (
     async_discovered_service_info,
     async_register_callback,
 )
-from homeassistant.config_entries import (
-    ConfigEntry,
-    ConfigFlow,
-    ConfigFlowResult,
-    OptionsFlowWithReload,
-)
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_ADDRESS, CONF_HOST
 from homeassistant.core import callback
-from homeassistant.helpers import selector
 
 from .ble import birdie_display_name, is_birdie_advertisement, normalize_address
 from .const import (
@@ -40,13 +34,9 @@ from .const import (
     CONF_NAME,
     CONF_PRODUCT_KEY,
     CONF_PROTOCOL_VERSION,
-    CONF_UPDATE_INTERVAL,
-    DEFAULT_UPDATE_INTERVAL_MINUTES,
     DOMAIN,
     ENTRY_TYPE_PURIFIER,
     ENVIRONMENTAL_SERVICE_UUID,
-    MAX_UPDATE_INTERVAL_MINUTES,
-    MIN_UPDATE_INTERVAL_MINUTES,
     PURIFIER_DISCOVERY_SECONDS,
     SILICON_LABS_MANUFACTURER_ID,
     is_purifier_entry_data,
@@ -74,23 +64,6 @@ USER_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_ADDRESS): str,
         vol.Optional(CONF_NAME): str,
-    }
-)
-
-OPTIONS_SCHEMA = vol.Schema(
-    {
-        vol.Required(CONF_UPDATE_INTERVAL, default=DEFAULT_UPDATE_INTERVAL_MINUTES): vol.All(
-            selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=MIN_UPDATE_INTERVAL_MINUTES,
-                    max=MAX_UPDATE_INTERVAL_MINUTES,
-                    step=1,
-                    unit_of_measurement="min",
-                    mode=selector.NumberSelectorMode.BOX,
-                )
-            ),
-            vol.Coerce(int),
-        ),
     }
 )
 
@@ -159,18 +132,6 @@ class BirdieConfigFlow(ConfigFlow, domain=DOMAIN):
         self._lan_devices: dict[str, DiscoveredDevice] = {}
         self._purifier: DiscoveredDevice | None = None
         self._search: _NetworkSearch | None = None
-
-    @staticmethod
-    @callback
-    def async_get_options_flow(config_entry: ConfigEntry) -> BirdieOptionsFlow:
-        """Return the options flow for a Bluetooth device."""
-        return BirdieOptionsFlow()
-
-    @classmethod
-    @callback
-    def async_supports_options_flow(cls, config_entry: ConfigEntry) -> bool:
-        """Only Bluetooth devices have options."""
-        return not is_purifier_entry_data(config_entry.data)
 
     @callback
     def async_remove(self) -> None:
@@ -692,19 +653,3 @@ class BirdieConfigFlow(ConfigFlow, domain=DOMAIN):
             return False
         self._discovered_devices[address] = _discovery_title(discovery_info)
         return True
-
-
-class BirdieOptionsFlow(OptionsFlowWithReload):
-    """Choose how often to read a Birdie that does not announce its readings."""
-
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Choose the update interval."""
-        if user_input is not None:
-            # Keep the position of the Bluetooth connection switch.
-            return self.async_create_entry(data={**self.config_entry.options, **user_input})
-        return self.async_show_form(
-            step_id="init",
-            data_schema=self.add_suggested_values_to_schema(
-                OPTIONS_SCHEMA, self.config_entry.options
-            ),
-        )

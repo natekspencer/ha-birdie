@@ -140,20 +140,6 @@
       }
     }
   },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Bluetooth readings",
-        "description": "Home Assistant connects briefly for each reading, so the Birdie app can connect in between.",
-        "data": {
-          "update_interval": "Update interval"
-        },
-        "data_description": {
-          "update_interval": "With firmware 1.7 or newer, Home Assistant connects as soon as the Birdie has a new reading, and this is only a backup. Choose a shorter interval if your Birdie has older firmware and updates too slowly."
-        }
-      }
-    }
-  },
   "entity": {
     "binary_sensor": {
       "filter_replacement": {

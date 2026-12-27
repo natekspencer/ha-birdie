@@ -23,12 +23,11 @@ from .compat import async_clear_advertisement_history
 from .const import (
     CONF_CONNECTION_ENABLED,
     CONF_NAME,
-    CONF_UPDATE_INTERVAL,
-    DEFAULT_UPDATE_INTERVAL_MINUTES,
     DOMAIN,
     MAX_READING_AGE_SECONDS,
     SESSION_SECONDS,
     SILICON_LABS_MANUFACTURER_ID,
+    UPDATE_INTERVAL_MINUTES,
 )
 from .models import BirdieData
 
@@ -64,13 +63,12 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
         """Initialize the coordinator."""
         address = normalize_address(entry.data[CONF_ADDRESS])
         name = entry.data.get(CONF_NAME) or entry.title or address
-        interval = entry.options.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL_MINUTES)
         super().__init__(
             hass,
             _LOGGER,
             config_entry=entry,
             name=DOMAIN,
-            update_interval=timedelta(minutes=interval),
+            update_interval=timedelta(minutes=UPDATE_INTERVAL_MINUTES),
         )
         self.address = address
         self.device_name = name

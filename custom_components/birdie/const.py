@@ -10,15 +10,12 @@ DOMAIN = "birdie"
 CONF_NAME = "name"
 # Entry option: False while Home Assistant must leave the Birdie alone.
 CONF_CONNECTION_ENABLED = "connection_enabled"
-# Entry option: minutes until the Birdie is read without an announcement.
+# Minutes until the Birdie is read without an announcement.
 # Firmware 1.7 measures about every 10 minutes, and about every 2 minutes while
 # it is down. It then changes the CO2 value in its advertisement, but only if
 # nothing is connected at that moment. Every reading restarts the timer, so 11
 # minutes makes it a backup that only runs when an announcement was missed.
-CONF_UPDATE_INTERVAL = "update_interval"
-DEFAULT_UPDATE_INTERVAL_MINUTES = 11
-MIN_UPDATE_INTERVAL_MINUTES = 2
-MAX_UPDATE_INTERVAL_MINUTES = 30
+UPDATE_INTERVAL_MINUTES = 11
 # Longest time to hold the connection. Two attempts of CONNECT_TIMEOUT seconds
 # leave enough of it for reading.
 SESSION_SECONDS = 60

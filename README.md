@@ -50,8 +50,7 @@ Birdie Pro firmware 1.7 and newer announces each new reading, and Home Assistant
 connects when it does: about every 10 minutes, and about every 2 minutes while the
 Birdie is down. If nothing is announced for 11 minutes, Home Assistant reads the
 Birdie anyway. Older firmware may rely on that timer, so its state and CO2 alarm
-can be up to 11 minutes late. For faster updates there, choose a shorter interval
-under **Settings > Devices & services > Birdie > Configure**.
+can be up to 11 minutes late; update the firmware in the Birdie app to avoid that.
 
 While the app is connected, Home Assistant shows the last reading for about an
 hour. When you are done, close the app completely: on Android, swipe it away from
