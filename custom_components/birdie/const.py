@@ -20,7 +20,7 @@ CONF_ENTRY_TYPE = "entry_type"
 ENTRY_TYPE_BLUETOOTH = "bluetooth"
 ENTRY_TYPE_PURIFIER = "purifier"
 
-# Air purifier (Tuya LAN) entry data.
+# Air purifier (LAN) entry data.
 CONF_DEVICE_ID = "device_id"
 CONF_LOCAL_KEY = "local_key"
 CONF_PROTOCOL_VERSION = "protocol_version"
@@ -39,6 +39,11 @@ PURIFIER_DISCOVERY_SECONDS = 6
 PURIFIER_KEY_FAILURES_BEFORE_REAUTH = 3
 
 BIRDIE_NAME_PREFIXES: tuple[str, ...] = ("Birdie", "Birdie Pro")
+# Birdie Pro firmware 1.7.0 and newer advertise "Pro-" + the full MAC address as
+# 12 hex digits, e.g. "Pro-A1B2C3D4E5F6", with Silicon Labs manufacturer data.
+BIRDIE_PRO_FULL_NAME_PATTERN = r"Pro-[0-9A-Fa-f]{12}"
+BIRDIE_PRO_LOCAL_NAME_MATCH = "Pro-*"
+SILICON_LABS_MANUFACTURER_ID = 0x02FF
 
 GENERIC_ACCESS_SERVICE_UUID = "00001800-0000-1000-8000-00805f9b34fb"
 DEVICE_NAME_CHARACTERISTIC_UUID = "00002a00-0000-1000-8000-00805f9b34fb"
@@ -114,6 +119,7 @@ BIRDIE_STATE_VALUES: dict[int, str] = {
 
 UNKNOWN_STATE = "unknown"
 
+# Firmware below 1.7.0 sends the battery level as five stages, 0 (full) to 4 (low).
 BATTERY_LEVEL_PERCENT: dict[int, int] = {
     0: 100,
     1: 75,
@@ -121,6 +127,8 @@ BATTERY_LEVEL_PERCENT: dict[int, int] = {
     3: 25,
     4: 0,
 }
+# From this firmware the battery level is one byte, 0-100 %.
+BATTERY_PERCENT_FIRMWARE: tuple[int, int, int] = (1, 7, 0)
 
 KNOWN_CHARACTERISTICS: dict[str, str] = {
     DEVICE_NAME_CHARACTERISTIC_UUID: "Device name",

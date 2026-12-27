@@ -1,8 +1,8 @@
 """Config flow for the Birdie integration.
 
 Two kinds of entries: Birdie Bluetooth devices (Birdie Pro) and Birdie air
-purifiers, which are Tuya-based Wi-Fi devices controlled over the local
-network with their device id and local key.
+purifiers, Wi-Fi devices controlled over the local network with their
+device id and local key.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 import voluptuous as vol
@@ -21,9 +22,11 @@ from homeassistant.components.bluetooth import (
 )
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_ADDRESS, CONF_HOST
+from homeassistant.core import callback
 
-from .ble import is_birdie_advertisement, normalize_address
+from .ble import birdie_display_name, is_birdie_advertisement, normalize_address
 from .const import (
+    BIRDIE_PRO_LOCAL_NAME_MATCH,
     CONF_DETECTED_VERSION,
     CONF_DEVICE_ID,
     CONF_ENTRY_TYPE,
@@ -35,9 +38,11 @@ from .const import (
     ENTRY_TYPE_PURIFIER,
     ENVIRONMENTAL_SERVICE_UUID,
     PURIFIER_DISCOVERY_SECONDS,
+    SILICON_LABS_MANUFACTURER_ID,
     is_purifier_entry_data,
 )
-from .purifier.discovery import async_scan, is_birdie_purifier
+from .lan import PROTOCOL_AUTO, DeviceConfig, DiscoveredDevice, FoundDevice
+from .purifier.discovery import async_scan, async_search_network, is_birdie_purifier
 from .purifier.flow import (
     KEY_SCHEMA,
     MANUAL_SCHEMA,
@@ -47,8 +52,7 @@ from .purifier.flow import (
     async_check_connection,
     clean_local_key,
 )
-from .purifier.model import MODEL_NAME
-from .tuya_lan import PROTOCOL_AUTO, DeviceConfig, DiscoveredDevice
+from .purifier.model import MODEL_NAME, PRODUCT_KEYS, looks_like_purifier
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -75,9 +79,37 @@ def _form_input(user_input: dict[str, Any] | None, required: str) -> dict[str, A
     return user_input
 
 
+@dataclass
+class _NetworkSearch:
+    """A manual entry without IP address that the listener did not find."""
+
+    step_id: str
+    device_id: str
+    local_key: str = field(repr=False)
+    protocol_version: str
+    user_input: dict[str, Any] = field(repr=False)
+    task: asyncio.Task[FoundDevice | None] | None = None
+    found: FoundDevice | None = None
+    not_a_podium: bool = False
+
+
+def _is_podium(device_id: str, dps: dict[str, Any] | None, product_key: str | None) -> bool:
+    """Whether the device that accepted the key is a Podium and may be added."""
+    if product_key in PRODUCT_KEYS or looks_like_purifier(dps or {}):
+        return True
+    _LOGGER.warning(
+        "Device %s is not a Birdie Podium (it reports data points %s)",
+        device_id,
+        ", ".join(sorted(dps or {}, key=lambda dp_id: (len(dp_id), dp_id))),
+    )
+    return False
+
+
 def _discovery_title(discovery_info: BluetoothServiceInfoBleak) -> str:
     """Return a friendly title for a discovered Birdie device."""
-    return discovery_info.name or discovery_info.address
+    if discovery_info.name:
+        return birdie_display_name(discovery_info.name)
+    return discovery_info.address
 
 
 def _is_supported(discovery_info: BluetoothServiceInfoBleak) -> bool:
@@ -99,6 +131,13 @@ class BirdieConfigFlow(ConfigFlow, domain=DOMAIN):
         self._lan_task: asyncio.Task[dict[str, DiscoveredDevice]] | None = None
         self._lan_devices: dict[str, DiscoveredDevice] = {}
         self._purifier: DiscoveredDevice | None = None
+        self._search: _NetworkSearch | None = None
+
+    @callback
+    def async_remove(self) -> None:
+        """Stop a network search that is still running."""
+        if self._search is not None and self._search.task is not None:
+            self._search.task.cancel()
 
     async def async_step_bluetooth(
         self, discovery_info: BluetoothServiceInfoBleak
@@ -126,7 +165,7 @@ class BirdieConfigFlow(ConfigFlow, domain=DOMAIN):
                 title=title,
                 data={
                     CONF_ADDRESS: address,
-                    CONF_NAME: self._discovery_info.name or title,
+                    CONF_NAME: title,
                 },
             )
 
@@ -262,11 +301,14 @@ class BirdieConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 config = DeviceConfig(device.device_id, device.host, key)
                 result = await async_check_connection(config, device.protocol_version)
-                if result.error is None:
+                if result.error is not None:
+                    errors["base"] = result.error
+                elif not _is_podium(config.device_id, result.dps, device.product_key):
+                    errors["base"] = "not_a_podium"
+                else:
                     return await self._async_create_purifier(
                         config, result, product_key=device.product_key
                     )
-                errors["base"] = result.error
         return self.async_show_form(
             step_id="purifier_key",
             data_schema=KEY_SCHEMA,
@@ -291,7 +333,17 @@ class BirdieConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         user_input = _form_input(user_input, CONF_DEVICE_ID)
         errors: dict[str, str] = {}
-        if user_input is not None:
+        search, self._search = self._search, None
+        if search is not None:
+            # Back from a network search that did not find the purifier, or
+            # found another device. Home Assistant passes the input that
+            # started the search on again.
+            user_input = search.user_input
+            if search.not_a_podium:
+                errors["base"] = "not_a_podium"
+            else:
+                errors[CONF_HOST] = "device_not_found"
+        elif user_input is not None:
             device_id = user_input[CONF_DEVICE_ID].strip()
             key = clean_local_key(user_input[CONF_LOCAL_KEY])
             host = (user_input.get(CONF_HOST) or "").strip()
@@ -311,22 +363,69 @@ class BirdieConfigFlow(ConfigFlow, domain=DOMAIN):
                     await async_scan(self.hass, PURIFIER_DISCOVERY_SECONDS, device_id=device_id)
                 ).get(device_id)
                 if found is None:
-                    errors[CONF_HOST] = "device_not_found"
-                else:
-                    host, hint, product_key = found.host, found.protocol_version, found.product_key
+                    self._search = _NetworkSearch(step_id, device_id, key, version, user_input)
+                    return await self.async_step_purifier_search()
+                host, hint, product_key = found.host, found.protocol_version, found.product_key
             if not errors:
                 assert key is not None
                 config = DeviceConfig(device_id, host, key, version)
                 result = await async_check_connection(config, hint)
-                if result.error is None:
+                if result.error is not None:
+                    errors["base"] = result.error
+                elif not _is_podium(device_id, result.dps, product_key):
+                    errors["base"] = "not_a_podium"
+                else:
                     return await self._async_create_purifier(
                         config, result, product_key=product_key
                     )
-                errors["base"] = result.error
         return self.async_show_form(
             step_id=step_id,
             data_schema=self.add_suggested_values_to_schema(MANUAL_SCHEMA, user_input),
             errors=errors,
+        )
+
+    async def async_step_purifier_search(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Look for the purifier at every address on the local network."""
+        search = self._search
+        assert search is not None
+        if search.task is None:
+            search.task = self.hass.async_create_task(
+                async_search_network(
+                    self.hass, search.device_id, search.local_key, search.protocol_version
+                )
+            )
+        if not search.task.done():
+            return self.async_show_progress(
+                step_id="purifier_search",
+                progress_action="network_search",
+                progress_task=search.task,
+            )
+        try:
+            search.found = search.task.result()
+        except Exception:
+            _LOGGER.exception("Searching the network for %s failed", search.device_id)
+        if search.found is not None and not _is_podium(search.device_id, search.found.dps, None):
+            search.found, search.not_a_podium = None, True
+        if search.found is None:
+            return self.async_show_progress_done(next_step_id=search.step_id)
+        return self.async_show_progress_done(next_step_id="purifier_search_found")
+
+    async def async_step_purifier_search_found(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The search found the purifier: add it."""
+        search, self._search = self._search, None
+        assert search is not None and search.found is not None
+        found = search.found
+        config = DeviceConfig(
+            search.device_id, found.host, search.local_key, search.protocol_version
+        )
+        return await self._async_create_purifier(
+            config,
+            ConnectionResult(version=found.protocol_version, dps=found.dps),
+            product_key=None,
         )
 
     async def _async_create_purifier(
@@ -511,6 +610,19 @@ class BirdieConfigFlow(ConfigFlow, domain=DOMAIN):
                     "local_name": "Birdie Pro*",
                 },
                 BluetoothScanningMode.ACTIVE,
+            ),
+            *(
+                async_register_callback(
+                    self.hass,
+                    _async_discovered_device,
+                    {
+                        "connectable": connectable,
+                        "local_name": BIRDIE_PRO_LOCAL_NAME_MATCH,
+                        "manufacturer_id": SILICON_LABS_MANUFACTURER_ID,
+                    },
+                    BluetoothScanningMode.ACTIVE,
+                )
+                for connectable in (True, False)
             ),
         )
 

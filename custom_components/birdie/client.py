@@ -26,6 +26,7 @@ from .const import (
     BIRDIE_GATT_SERVICE_UUIDS,
     CONNECT_TIMEOUT,
     COOL_DOWN_PERIOD_CHARACTERISTIC_UUID,
+    FIRMWARE_REVISION_CHARACTERISTIC_UUID,
     IAQ_CO2_THRESHOLD_CHARACTERISTIC_UUID,
     KNOWN_CHARACTERISTICS,
     NOTIFY_CHARACTERISTIC_UUIDS,
@@ -211,6 +212,16 @@ class BirdieBleClient:
                     bytes_to_hex(data),
                     err,
                 )
+        if "firmware_version" not in values:
+            # The firmware version decides how the battery byte is read, so one
+            # failed read would leave the battery unknown for the whole connection.
+            try:
+                data = await self._async_read_uuid(FIRMWARE_REVISION_CHARACTERISTIC_UUID)
+                values.update(
+                    parse_characteristic_values(FIRMWARE_REVISION_CHARACTERISTIC_UUID, data)
+                )
+            except (BirdieBleError, ValueError) as err:
+                _LOGGER.debug("Firmware version still unreadable on %s: %s", self.address, err)
         return values
 
     async def async_start_notify(self) -> None:

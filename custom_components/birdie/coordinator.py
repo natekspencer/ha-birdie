@@ -122,6 +122,9 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
                 # Released while the connection was being set up.
                 await self.client.async_disconnect()
                 return False
+            # The firmware may have been updated while disconnected, and it decides
+            # how the battery byte is read: never keep a version not read this time.
+            initial_values.setdefault("firmware_version", None)
             self._async_handle_values({**initial_values, "available": True})
             await self.client.async_start_notify()
             return True

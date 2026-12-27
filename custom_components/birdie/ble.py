@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import re
+
 from .const import (
     BATTERY_LEVEL_CHARACTERISTIC_UUID,
     BATTERY_LEVEL_PERCENT,
+    BATTERY_PERCENT_FIRMWARE,
     BIRDIE_NAME_PREFIXES,
+    BIRDIE_PRO_FULL_NAME_PATTERN,
     BIRDIE_STATE_CHARACTERISTIC_UUID,
     BIRDIE_STATE_DOWN,
     BIRDIE_STATE_NAMES,
@@ -97,9 +101,29 @@ def parse_birdie_state_value(data: bytes | bytearray | memoryview) -> str:
     return BIRDIE_STATE_VALUES.get(uint8(data), UNKNOWN_STATE)
 
 
-def parse_battery_percent(data: bytes | bytearray | memoryview) -> int | None:
-    """Parse the battery level enum as a percentage."""
-    return BATTERY_LEVEL_PERCENT.get(uint8(data))
+def version_tuple(version: str | None) -> tuple[int, int, int] | None:
+    """Return (major, minor, patch) from a version string; None if it is not one."""
+    parts = (version or "").split(".")
+    if len(parts) != 3 or not all(part.isdigit() for part in parts):
+        return None
+    return int(parts[0]), int(parts[1]), int(parts[2])
+
+
+def battery_percent(raw: int | None, firmware_version: str | None) -> int | None:
+    """Battery percentage from the raw battery byte and the firmware that sent it.
+
+    Firmware 1.7.0 and newer send 0-100 %; older firmware sends five stages.
+    The same byte means different levels in the two formats, so without a known
+    firmware version, or for a value outside the format, the level is unknown.
+    Firmware 1.7.0+ also sends 0 until it has measured the battery after power-on,
+    and a device with an empty battery switches itself off, so 0 is unknown too.
+    """
+    version = version_tuple(firmware_version)
+    if raw is None or version is None:
+        return None
+    if version >= BATTERY_PERCENT_FIRMWARE:
+        return raw if 0 < raw <= 100 else None
+    return BATTERY_LEVEL_PERCENT.get(raw)
 
 
 def parse_co2_threshold_ppm(data: bytes | bytearray | memoryview) -> int:
@@ -117,9 +141,30 @@ def bytes_to_hex(data: bytes | bytearray | memoryview) -> str:
     return bytes(data).hex(" ")
 
 
+def is_birdie_pro_full_name(name: str | None) -> bool:
+    """Return true for the name Birdie Pro firmware 1.7.0+ advertises: "Pro-" + 12 hex digits."""
+    return bool(name) and re.fullmatch(BIRDIE_PRO_FULL_NAME_PATTERN, name) is not None
+
+
 def is_birdie_name(name: str | None) -> bool:
     """Return true when a BLE local name looks like a Birdie device."""
-    return bool(name) and any(name.startswith(prefix) for prefix in BIRDIE_NAME_PREFIXES)
+    if not name:
+        return False
+    return is_birdie_pro_full_name(name) or any(
+        name.startswith(prefix) for prefix in BIRDIE_NAME_PREFIXES
+    )
+
+
+def birdie_display_name(name: str) -> str:
+    """Name to show for an advertised name.
+
+    "Pro-A1B2C3D4E5F6" (firmware 1.7.0+) becomes "Birdie Pro-E5:F6", the name the
+    device had before 1.7.0: the last two bytes of its MAC address, as the app shows.
+    """
+    if is_birdie_pro_full_name(name):
+        mac = name[4:].upper()
+        return f"Birdie Pro-{mac[8:10]}:{mac[10:12]}"
+    return name
 
 
 def is_birdie_advertisement(
@@ -152,7 +197,8 @@ def parse_characteristic_values(
         state, _name, _alarm = parse_birdie_state(data)
         return {"birdie_state": state}
     if uuid == BATTERY_LEVEL_CHARACTERISTIC_UUID:
-        return {"battery_percent": parse_battery_percent(data)}
+        # Converted to a percentage in BirdieData, once the firmware version is known.
+        return {"battery_raw": uint8(data)}
     if uuid == IAQ_CO2_THRESHOLD_CHARACTERISTIC_UUID:
         return {"co2_threshold_ppm": parse_co2_threshold_ppm(data)}
     if uuid == COOL_DOWN_PERIOD_CHARACTERISTIC_UUID:
@@ -180,10 +226,9 @@ def parse_known_characteristic(
         return f"{name} ({state}), CO2 alarm {'on' if alarm else 'off'}"
     if uuid == BATTERY_LEVEL_CHARACTERISTIC_UUID:
         raw = uint8(data)
-        percent = parse_battery_percent(data)
-        if percent is None:
-            return f"unknown enum {raw}"
-        return f"{percent}% (enum {raw})"
+        stage = BATTERY_LEVEL_PERCENT.get(raw)
+        before = f"{stage}%" if stage is not None else "unknown"
+        return f"raw {raw} (FW 1.7.0+: {raw}%, older FW: {before})"
     if uuid == IAQ_CO2_THRESHOLD_CHARACTERISTIC_UUID:
         return f"{parse_co2_threshold_ppm(data)} ppm"
     if uuid == COOL_DOWN_PERIOD_CHARACTERISTIC_UUID:
