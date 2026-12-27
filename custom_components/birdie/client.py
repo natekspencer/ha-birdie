@@ -26,6 +26,8 @@ from .const import (
     BIRDIE_GATT_SERVICE_UUIDS,
     CONNECT_ATTEMPTS,
     CONNECT_TIMEOUT,
+    DISCONNECT_ATTEMPTS,
+    DISCONNECT_TIMEOUT,
     COOL_DOWN_PERIOD_CHARACTERISTIC_UUID,
     FIRMWARE_REVISION_CHARACTERISTIC_UUID,
     IAQ_CO2_THRESHOLD_CHARACTERISTIC_UUID,
@@ -71,6 +73,8 @@ class BirdieBleClient:
         self.address = address
         self._client: BleakClient | None = None
         self._services: Any | None = None
+        self._attempt: asyncio.Task[BleakClient] | None = None
+        self._release: asyncio.Task[None] | None = None
 
     @property
     def is_connected(self) -> bool:
@@ -81,9 +85,10 @@ class BirdieBleClient:
         """Connect to the BLE device."""
         if self.is_connected:
             return True
-        if self._client is not None:
-            self._client = None
-            self._services = None
+        if self._attempt is not None and not self._attempt.done():
+            _LOGGER.debug("An earlier attempt to connect to %s is still ending", self.address)
+            return False
+        await self.async_disconnect()
 
         await close_stale_connections_by_address(self.address)
 
@@ -138,6 +143,7 @@ class BirdieBleClient:
         attempt = self._hass.async_create_background_task(
             connect, f"birdie connect {self.address}"
         )
+        self._attempt = attempt
         try:
             await asyncio.wait([attempt])
         except asyncio.CancelledError:
@@ -149,16 +155,27 @@ class BirdieBleClient:
         """Disconnect a connection nobody is waiting for any more."""
         if attempt.cancelled() or attempt.exception() is not None:
             return
-        self._hass.async_create_background_task(
-            self._async_release(attempt.result()), f"birdie release {self.address}"
+        self._start_release(attempt.result())
+
+    def _start_release(self, client: BleakClient) -> None:
+        """Disconnect in a task of its own, so that nothing can cancel it halfway."""
+        self._release = self._hass.async_create_task(
+            self._async_release(client), f"birdie release {self.address}"
         )
 
     async def _async_release(self, client: BleakClient) -> None:
-        """Disconnect a client, ignoring Bluetooth errors."""
-        try:
-            await client.disconnect()
-        except (BleakError, TimeoutError, OSError) as err:
-            _LOGGER.debug("Unable to release Birdie %s: %s", self.address, err)
+        """Disconnect a client, trying again if that fails or hangs."""
+        for _ in range(DISCONNECT_ATTEMPTS):
+            try:
+                async with asyncio.timeout(DISCONNECT_TIMEOUT):
+                    await client.disconnect()
+            except Exception as err:
+                _LOGGER.debug("Unable to release Birdie %s: %r", self.address, err)
+            else:
+                return
+        _LOGGER.warning(
+            "Birdie %s may still be connected: disconnecting failed", self.address
+        )
 
     async def _async_ble_device(
         self,
@@ -237,20 +254,13 @@ class BirdieBleClient:
         return values
 
     async def async_disconnect(self) -> None:
-        """Disconnect from the device."""
-        client = self._client
-        if client is None:
-            self._services = None
-            return
-
-        if client.is_connected:
-            try:
-                await client.disconnect()
-            except (BleakError, TimeoutError, asyncio.TimeoutError, OSError):
-                pass
-
-        self._client = None
+        """Disconnect from the device, or wait for a disconnect that already started."""
+        client, self._client = self._client, None
         self._services = None
+        if client is not None and client.is_connected:
+            self._start_release(client)
+        if self._release is not None:
+            await asyncio.shield(self._release)
 
     async def async_write_co2_threshold(self, value: int) -> int:
         """Write CO2 threshold and return the value read back from the device."""
@@ -345,6 +355,12 @@ class BirdieBleClient:
         return self._services
 
     def _handle_disconnect(self, client: BleakClient | None = None) -> None:
-        """Handle BLE disconnect."""
+        """Handle BLE disconnect.
+
+        A late message about an earlier connection must not make us forget the
+        current one, because then nothing would disconnect it.
+        """
+        if client is not None and client is not self._client:
+            return
         self._client = None
         self._services = None
