@@ -17,3 +17,11 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "ASYNC", "RUF"]
 [tool.ruff.lint.per-file-ignores]
 # Tests poll simulated devices with short sleeps.
 "tests/**" = ["ASYNC110"]
+
+[tool.pylint."messages control"]
+disable = [
+    # Pylint can't see the fields of Home Assistant's EntityDescription
+    # classes, which come from a dataclass_transform metaclass. Mypy checks
+    # constructor arguments instead.
+    "unexpected-keyword-arg",
+]

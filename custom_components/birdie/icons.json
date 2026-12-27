@@ -22,7 +22,8 @@
       "air_quality": {"default": "mdi:air-filter"},
       "filter_life": {"default": "mdi:air-filter"},
       "filter_remaining": {"default": "mdi:timer-sand"},
-      "device_status": {"default": "mdi:alert-circle-outline"}
+      "device_status": {"default": "mdi:alert-circle-outline"},
+      "state": {"default": "mdi:bird"}
     }
   }
 }

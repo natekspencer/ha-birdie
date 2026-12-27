@@ -13,6 +13,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import (
     PERCENTAGE,
+    EntityCategory,
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant
@@ -36,7 +37,6 @@ class BirdieSensorEntityDescription(SensorEntityDescription):
 SENSORS: tuple[BirdieSensorEntityDescription, ...] = (
     BirdieSensorEntityDescription(
         key="co2",
-        name="CO2",
         device_class=SensorDeviceClass.CO2,
         native_unit_of_measurement=PARTS_PER_MILLION,
         state_class=SensorStateClass.MEASUREMENT,
@@ -45,7 +45,6 @@ SENSORS: tuple[BirdieSensorEntityDescription, ...] = (
     ),
     BirdieSensorEntityDescription(
         key="temperature",
-        name="Temperature",
         device_class=SensorDeviceClass.TEMPERATURE,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         state_class=SensorStateClass.MEASUREMENT,
@@ -54,7 +53,6 @@ SENSORS: tuple[BirdieSensorEntityDescription, ...] = (
     ),
     BirdieSensorEntityDescription(
         key="humidity",
-        name="Humidity",
         device_class=SensorDeviceClass.HUMIDITY,
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
@@ -65,13 +63,14 @@ SENSORS: tuple[BirdieSensorEntityDescription, ...] = (
         key="state",
         translation_key="state",
         device_class=SensorDeviceClass.ENUM,
+        entity_category=EntityCategory.DIAGNOSTIC,
         options=["up", "down", "cooldown", UNKNOWN_STATE],
         value_fn=lambda data: data.birdie_state_value,
     ),
     BirdieSensorEntityDescription(
         key="battery",
-        name="Battery",
         device_class=SensorDeviceClass.BATTERY,
+        entity_category=EntityCategory.DIAGNOSTIC,
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
