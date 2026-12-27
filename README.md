@@ -9,11 +9,16 @@ air purifier.
 
 ## Status
 
-Current release: `v0.2.0b5`. It adds the Birdie Podium air purifier (beta);
-Birdie Pro setups carry on unchanged.
+This is a personal fork of the
+[official Birdie integration](https://github.com/Birdie-Scandinavia-ApS/software_homeassistant),
+based on its `v0.2.0b6`, with its own version numbers. The main difference is that
+Home Assistant only connects to a Birdie briefly for each reading, so the Birdie
+app keeps working alongside it.
 
-Birdie is in the HACS default repository: search for **Birdie** in HACS to
-install it.
+The official integration is in the HACS default repository. To install this fork
+instead, remove the official one from HACS, then add `natekspencer/ha-birdie` as a
+custom repository of type **Integration**. Keep the Birdie entry under
+**Settings > Devices & services**, so your entities and history carry over.
 
 ## Features
 
