@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
 from .const import DOMAIN, PLATFORMS, is_purifier_entry_data
-
-_LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(hass: Any, entry: Any) -> bool:
@@ -22,18 +19,13 @@ async def async_setup_entry(hass: Any, entry: Any) -> bool:
     from homeassistant.const import EVENT_HOMEASSISTANT_STOP
     from homeassistant.core import callback
 
+    from .compat import async_clear_advertisement_history
     from .coordinator import BirdieCoordinator
 
     coordinator = BirdieCoordinator(hass, entry)
     hass.data.setdefault(DOMAIN, {})
     hass.data[DOMAIN][entry.entry_id] = coordinator
     entry.runtime_data = coordinator
-
-    if not await coordinator.async_start():
-        _LOGGER.info(
-            "Birdie %s could not be read yet; its entities stay unavailable until it is heard",
-            coordinator.address,
-        )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
@@ -45,6 +37,9 @@ async def async_setup_entry(hass: Any, entry: Any) -> bool:
         """Tell the coordinator that this BLE address was seen."""
         coordinator.async_handle_advertisement(service_info)
 
+    # Do not act on a remembered advertisement: the Birdie may be out of reach or
+    # in use by the Birdie app. Its next real one starts the first reading.
+    async_clear_advertisement_history(hass, coordinator.address)
     entry.async_on_unload(
         bluetooth.async_register_callback(
             hass,

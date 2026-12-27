@@ -76,7 +76,8 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
         self._connect_lock = asyncio.Lock()
         self._last_reading: datetime | None = None
         self._broadcast: bytes | None = None
-        self._missed_reading = False
+        # Also set at startup: the first reading waits until the Birdie is heard.
+        self._missed_reading = True
         self._catching_up = False
 
     @property
@@ -86,19 +87,14 @@ class BirdieCoordinator(DataUpdateCoordinator[BirdieData]):
             return "Birdie Pro"
         return "Birdie"
 
-    async def async_start(self) -> bool:
-        """Get the first reading and return whether that worked."""
-        await self.async_refresh()
-        return self.data.available
-
     @callback
     def async_handle_advertisement(self, service_info: BluetoothServiceInfoBleak) -> None:
-        """Read the Birdie when it has a new reading or is back after a missed one."""
+        """Read the Birdie when it has a new reading, or is heard after a missed one."""
         announced = self._is_new_reading(service_info)
         if self._missed_reading:
             self._missed_reading = False
             self._catching_up = True
-            _LOGGER.debug("Birdie %s is back after a missed reading", self.address)
+            _LOGGER.debug("Birdie %s is heard, reading it", self.address)
         elif announced:
             _LOGGER.debug("Birdie %s announced a new reading", self.address)
         if announced or self._catching_up:

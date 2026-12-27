@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_ADDRESS, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -73,7 +74,7 @@ def fake_client() -> Iterator[None]:
         yield
 
 
-async def _setup(hass: HomeAssistant) -> MockConfigEntry:
+async def _setup(hass: HomeAssistant, heard: bool = True) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=DOMAIN,
         data={CONF_ADDRESS: ADDRESS, CONF_NAME: "Birdie Pro"},
@@ -82,6 +83,9 @@ async def _setup(hass: HomeAssistant) -> MockConfigEntry:
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
+    if heard:
+        _advertise(entry, None)
+        await hass.async_block_till_done(wait_background_tasks=True)
     return entry
 
 
@@ -195,13 +199,19 @@ async def test_each_reading_restarts_the_backup_timer(
     assert client.connects == 3
 
 
-async def test_first_advertisement_after_failed_setup_reads(hass: HomeAssistant) -> None:
-    with patch.object(FakeClient, "async_connect", return_value=False):
-        entry = await _setup(hass)
+async def test_first_reading_waits_until_the_birdie_is_heard(hass: HomeAssistant) -> None:
+    clear = "custom_components.birdie.compat.async_clear_advertisement_history"
+    with patch(clear) as cleared:
+        entry = await _setup(hass, heard=False)
+    # A remembered advertisement must not start a reading.
+    cleared.assert_called_once_with(hass, ADDRESS)
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.runtime_data.client.connects == 0
     assert _co2(hass) == STATE_UNAVAILABLE
-    async_fire_time_changed(hass)
-    _advertise(entry, None)
+
+    _advertise(entry, 427)
     await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.runtime_data.client.connects == 1
     assert _co2(hass) == "700"
 
 
